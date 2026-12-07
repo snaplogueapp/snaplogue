@@ -3,7 +3,7 @@
 import { esc, page, PROMISE, CREDIT_LINE } from './views.js';
 import { TIERS, CURRENCIES, money } from './config.js';
 
-const dashNav = (user) => `<p style="color:var(--mut);font-size:14px">Signed in as <b>${esc(user.email)}</b> · Plan: <b>${user.tier ? TIERS[user.tier].name + ' — $' + TIERS[user.tier].price + ' one-time' : 'none'}</b></p>`;
+const dashNav = (user) => `<p style="color:var(--mut);font-size:14px">You're in as <b>${esc(user.email)}</b> · Your plan: <b>${user.tier ? TIERS[user.tier].name + ' — $' + TIERS[user.tier].price + ' one-time' : 'none yet'}</b></p>`;
 
 export function dashboardPage(user, stores, usage, tapsByStore) {
   const t = TIERS[user.tier];
@@ -15,8 +15,8 @@ export function dashboardPage(user, stores, usage, tapsByStore) {
     <a class="btn small ghost" href="/stores/${s.id}/products">Products</a>
     <a class="btn small ghost" href="/stores/${s.id}/share">Share kit</a>
     <a class="btn small ghost" href="/stores/${s.id}/edit">Settings</a></p>
-    <h4 style="margin:14px 0 4px">Recent WhatsApp orders (taps)</h4>
-    ${taps.length ? `<ul style="padding-left:18px;color:var(--mut)">${taps.slice(0, 8).map((o) => `<li>${esc(new Date(o.created_at).toLocaleString())} — ${esc(o.customer_name || 'Customer')} — <b>${money(s.currency, o.total)}</b> (${JSON.parse(o.items).length} items)</li>`).join('')}</ul>` : '<p style="color:var(--mut)">No orders yet. Share your shop link to get the first one.</p>'}
+    <h4 style="margin:14px 0 4px">Latest orders from WhatsApp</h4>
+    ${taps.length ? `<ul style="padding-left:18px;color:var(--mut)">${taps.slice(0, 8).map((o) => `<li>${esc(new Date(o.created_at).toLocaleString())} — ${esc(o.customer_name || 'Customer')} — <b>${money(s.currency, o.total)}</b> (${JSON.parse(o.items).length} items)</li>`).join('')}</ul>` : '<p style="color:var(--mut)">Nothing here yet — share your shop link and the first order will land in your WhatsApp.</p>'}
     </div>`;
   }).join('');
   const body = `
@@ -24,12 +24,12 @@ export function dashboardPage(user, stores, usage, tapsByStore) {
   <div class="card" style="margin:14px 0">
     <h3 style="margin-top:0">AI writes this month: ${usage.used} of ${t.aiCredits} used</h3>
     <div style="background:#eee;border-radius:99px;height:12px;overflow:hidden"><div style="background:var(--green);height:12px;width:${Math.min(100, Math.round(usage.used / t.aiCredits * 100))}%"></div></div>
-    <p style="color:var(--mut);margin-top:8px">${esc(CREDIT_LINE)} Ran out? You can still add products by typing them yourself — your shop never closes.</p>
+    <p style="color:var(--mut);margin-top:8px">${esc(CREDIT_LINE)} Used them all? You can still add products by typing them in yourself — your shop never closes.</p>
   </div>
   ${stores.length < t.stores ? `<p><a class="btn" href="/stores/new">+ Create a shop</a></p>` : ''}
-  <div class="grid">${storeCards || '<div class="card"><h3>No shop yet</h3><p>Create your first shop — it takes about 2 minutes.</p></div>'}</div>
-  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Tell us what to fix</h3>
-    <p style="color:var(--mut)">Your feedback decides what we build next — and we ship fixes fast.</p>
+  <div class="grid">${storeCards || '<div class="card"><h3>No shop yet</h3><p>Let’s fix that — your first shop takes about 2 minutes to set up.</p></div>'}</div>
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Something bugging you?</h3>
+    <p style="color:var(--mut)">Tell us. What sellers ask for is what gets built next — and fixes go out fast.</p>
     <form method="post" action="/feedback"><textarea name="message" rows="3" required placeholder="What would make Snaplogue better for your shop?"></textarea>
     <button class="btn small">Send feedback</button></form>
   </div>`;
@@ -73,7 +73,7 @@ export function storeFormPage(user, store = null, error = '') {
   const s = store;
   const body = `<div class="formbox" style="max-width:560px">
   <h2 style="margin-top:0">${store ? 'Shop settings' : 'Set up your shop'}</h2>
-  <p style="color:var(--mut)">Two minutes. You can change everything later.</p>
+  <p style="color:var(--mut)">Takes about two minutes — and nothing here is set in stone. Change any of it later.</p>
   ${error ? `<p class="err">${esc(error)}</p>` : ''}
   <form method="post" action="${store ? `/stores/${store.id}/edit` : '/stores/new'}" id="storeForm">
     <label>Shop name</label><input name="name" required value="${esc(s.name)}" placeholder="e.g. Gulnaar Boutique">
@@ -99,14 +99,14 @@ export function storeFormPage(user, store = null, error = '') {
 // REA blueprint order 2: progress strip toward a full-looking catalogue (5),
 // and at 5 the share kit surfaces. Shared by the list and add-product pages.
 export const progressStrip = (store, count) => count >= 5
-  ? `<div class="note" style="margin:14px 0"><b>Your catalogue looks full — ${count} products.</b> Now grab your link and put it everywhere: <a class="btn small" href="/stores/${store.id}/share">Get your share kit (link + QR + bio text)</a></div>`
-  : `<div class="card" style="margin:14px 0"><b>${count} of 5 products</b> — add ${5 - count} more and your catalogue looks full, then grab your link.
+  ? `<div class="note" style="margin:14px 0"><b>Nice — your catalogue looks properly full now (${count} products).</b> Time to share it: <a class="btn small" href="/stores/${store.id}/share">Get your share kit (link + QR + bio text)</a></div>`
+  : `<div class="card" style="margin:14px 0"><b>${count} of 5 products</b> — ${5 - count} more and your catalogue looks full. Then it's share time.
      <div style="background:#eee;border-radius:99px;height:10px;overflow:hidden;margin-top:8px"><div style="background:var(--green);height:10px;width:${count * 20}%"></div></div></div>`;
 
 // REA blueprint order 4: an empty shop is never a dead end — names + prices
 // now (photos later), or a one-click demo product the seller deletes whenever.
-const emptyShopCard = (store) => `<div class="card"><h3 style="margin-top:0">Your shop is live — it just needs its first product</h3>
-  <p style="color:var(--mut)">No photos handy? Start with <b>names + prices</b> — type them in the add-product form and add photos later. Or see your shop working right now:</p>
+const emptyShopCard = (store) => `<div class="card"><h3 style="margin-top:0">Your shop's live — it just needs its first product</h3>
+  <p style="color:var(--mut)">No photos handy? No problem — start with <b>names + prices</b> in the add-product form and add the photos whenever. Or, if you'd like to see the shop working first:</p>
   <form method="post" action="/stores/${store.id}/demo-product"><button class="btn ghost small">Add a demo product (delete it whenever)</button></form></div>`;
 
 export function productListPage(user, store, products) {
@@ -125,7 +125,7 @@ export function productListPage(user, store, products) {
   <p><a class="btn" href="/stores/${store.id}/products/new">+ Add product</a> <a class="btn ghost" href="/dashboard">Back to dashboard</a>
   <a class="btn ghost" href="/stores/${store.id}/export/products.csv">Export products (CSV)</a>
   <a class="btn ghost" href="/stores/${store.id}/export/orders.csv">Export orders (CSV)</a></p>
-  <p style="color:var(--mut);font-size:14px">Your data is yours: export your product list or order log any time, in one click.</p>
+  <p style="color:var(--mut);font-size:14px">Your data is yours, full stop — download your product list or order log whenever you like, in one click.</p>
   <div style="display:grid;gap:12px;margin-top:14px">${rows || emptyShopCard(store)}</div>`;
   return page('Products', body, { user });
 }
@@ -134,13 +134,13 @@ export function productFormPage(user, store, { creditsLeft, demoAi = false, prod
   const sym = CURRENCIES[store.currency] || store.currency;
   const body = `<h2 style="margin:26px 0 4px">Add a product to ${esc(store.name)}</h2>${dashNav(user)}
   ${progressStrip(store, productCount)}
-  ${productCount === 0 ? '<p class="note">Your first product can be live in about a minute: one photo, a quick check of the words, publish. No photos handy? Type names + prices below and add photos later — or use the demo product on your products page to see the shop working first.</p>' : ''}
-  ${demoAi ? '<p class="err"><b>Demo AI mode:</b> no Gemini API key is connected, so the writer returns sample wording. Connect a key and the same button calls the real Gemini vision API on your photos.</p>' : ''}
+  ${productCount === 0 ? '<p class="note">Your first product can be live in about a minute: one photo, a quick look at the words, publish. No photos handy? Type names + prices below and add photos later — or use the demo product on your products page to see the shop working first.</p>' : ''}
+  ${demoAi ? '<p class="err"><b>Demo AI mode:</b> there’s no Gemini API key connected on this copy, so the writer is using sample wording for now. Connect a key and this same button calls the real Gemini vision API on your photos.</p>' : ''}
   <div class="prodwrap">
   <div>
   <div class="card" style="margin-bottom:18px">
-    <h3 style="margin-top:0">✨ The fast way — photos do the work</h3>
-    <p style="color:var(--mut)">Upload 1–3 photos. AI writes the title, description and category. You check, set the price, publish.
+    <h3 style="margin-top:0">✨ The fast way — let the photos do the work</h3>
+    <p style="color:var(--mut)">Add 1–3 photos and the AI writes the title, description and category for you. Give it a quick read, set your price, hit publish.
     <br><b>${creditsLeft}</b> AI writes left this month. ${esc(CREDIT_LINE)}</p>
     <label>Product photos</label><input type="file" id="aiFiles" accept="image/*" multiple>
     <label>Language for the writing</label>
@@ -160,7 +160,7 @@ export function productFormPage(user, store, { creditsLeft, demoAi = false, prod
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="publish" checked style="width:auto;margin:0"> Publish now (visible on my shop)</label>
     <button class="btn" style="width:100%">Save product</button>
   </form>
-  <p style="color:var(--mut);font-size:14px">No photos? Just type the title and details yourself — manual products are always free and unlimited by credits.</p>
+  <p style="color:var(--mut);font-size:14px">No photos? Just type it in yourself — products you write by hand are always free and never touch your credits.</p>
   </div>
   <aside class="pv">
     <p style="font-weight:700;margin:0 0 8px">Live preview — your shop, as customers see it</p>
@@ -170,11 +170,11 @@ export function productFormPage(user, store, { creditsLeft, demoAi = false, prod
       <div class="pv-body">
         <div class="pv-title" id="pvTitle">Your product title</div>
         <div class="pv-cat" id="pvCat"></div>
-        <p class="pv-desc" id="pvDesc">The words the AI writes — or that you type — appear here as you work.</p>
+        <p class="pv-desc" id="pvDesc">Whatever gets written — by the AI or by you — shows up here as you go.</p>
         <div class="pv-price" id="pvPrice">${esc(sym)} 0</div>
       </div>
     </div>
-    <p style="color:var(--mut);font-size:13px">Watching it appear is the point: this card is your shop page, filling up in real time.</p>
+    <p style="color:var(--mut);font-size:13px">This little card is your actual shop page, filling up as you type. What you see here is what your customers get.</p>
   </aside>
   </div>
   <script>
@@ -184,7 +184,7 @@ export function productFormPage(user, store, { creditsLeft, demoAi = false, prod
   function updPv(){
     pvT.textContent=document.getElementById('fTitle').value||'Your product title';
     pvC.textContent=document.getElementById('fCat').value||'';
-    pvD.textContent=document.getElementById('fDesc').value||'The words the AI writes — or that you type — appear here as you work.';
+    pvD.textContent=document.getElementById('fDesc').value||'Whatever gets written — by the AI or by you — shows up here as you go.';
     const v=parseFloat(document.getElementById('fPrice').value||'0');
     pvP.textContent=SYM+' '+(isNaN(v)?'0':v.toLocaleString());
   }
@@ -197,25 +197,25 @@ export function productFormPage(user, store, { creditsLeft, demoAi = false, prod
   document.getElementById('aiBtn').addEventListener('click', async ()=>{
     const files=[...document.getElementById('aiFiles').files].slice(0,3);
     const msg=document.getElementById('aiMsg');
-    if(!files.length){msg.textContent='Choose at least one photo first.';return;}
-    msg.textContent='Uploading photos…';
+    if(!files.length){msg.textContent='Pick at least one photo first — the AI needs something to look at.';return;}
+    msg.textContent='Sending your photos up…';
     const images=[];
     for(const f of files){const data=await fileToB64(f);
       const up=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data,mime:f.type})});
       const uj=await up.json(); if(uj.key){uploaded.push(uj.key);} images.push({data,mime:f.type});}
     document.getElementById('imagesJson').value=JSON.stringify(uploaded);
-    msg.textContent='AI is writing your product…';
+    msg.textContent='Writing your product now — a few seconds…';
     const res=await fetch('/api/ai-draft',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({images,language:document.getElementById('aiLang').value,hint:document.getElementById('aiHint').value})});
     const d=await res.json();
-    if(!res.ok){msg.textContent=d.error||'Something went wrong.';return;}
+    if(!res.ok){msg.textContent=d.error||'Hmm, that didn’t work — try once more.';return;}
     document.getElementById('fTitle').value=d.draft.title||'';
     document.getElementById('fDesc').value=d.draft.description||'';
     document.getElementById('fCat').value=d.draft.category||'';
     if(d.draft.suggestedPrice) document.getElementById('fPrice').value=d.draft.suggestedPrice;
     document.getElementById('aiGen').value='1';
     updPv();
-    msg.textContent='Done ('+(d.source==='gemini'?'live Gemini AI':'DEMO writer — sample wording, no API key connected')+'). Check the words, set your price, and save. Credits left: '+d.creditsLeft;
+    msg.textContent='Done — written by '+(d.source==='gemini'?'the live Gemini AI':'the demo writer (sample wording, no API key connected)')+'. Give it a read, set your price, and save. Credits left: '+d.creditsLeft;
   });
   </script>`;
   return page('Add product', body, { user });
@@ -227,11 +227,11 @@ export function sharePage(user, store, baseUrl) {
   const body = `<h2 style="margin:26px 0 4px">Share kit — ${esc(store.name)}</h2>${dashNav(user)}
   <div class="grid">
     <div class="card"><h3>Your shop link</h3><p><a href="${esc(url)}" target="_blank">${esc(url)}</a></p>
-      <p style="color:var(--mut)">Put it in your Instagram bio, WhatsApp status and groups. Every order from it lands in your WhatsApp.</p></div>
+      <p style="color:var(--mut)">This is the link to share everywhere — Instagram bio, WhatsApp status, your groups. Every order placed through it lands straight in your WhatsApp.</p></div>
     <div class="card" style="text-align:center"><h3>QR code</h3><img src="/qr/${esc(store.slug)}.svg" alt="QR code for your shop" style="width:200px;height:200px">
-      <p style="color:var(--mut)">Print it for your shop counter or parcel slips. (Right-click / long-press to save.)</p></div>
+      <p style="color:var(--mut)">Print it for the shop counter, or stick it on your parcel slips. (Right-click or long-press to save it.)</p></div>
     <div class="card"><h3>Ready-made bio text</h3><pre style="white-space:pre-wrap;background:#f4f1ea;padding:12px;border-radius:10px">${esc(bio)}</pre>
-      <p style="color:var(--mut)">Copy, paste into your bio, done.</p></div>
+      <p style="color:var(--mut)">Written for you — just copy it, paste it into your bio, done.</p></div>
   </div>
   <p><a class="btn ghost" href="/dashboard">Back to dashboard</a></p>`;
   return page('Share kit', body, { user });
@@ -244,7 +244,7 @@ export function adminPage(user, users, stores, feedback) {
   <div class="card" style="margin-top:14px"><h3>Shops (${stores.length})</h3><ul style="padding-left:18px;color:var(--mut)">
     ${stores.map((s) => `<li><a href="/s/${esc(s.slug)}">${esc(s.name)}</a> — ${esc(s.owner_email)}</li>`).join('')}</ul></div>
   <div class="card" style="margin-top:14px"><h3>Feedback (${feedback.length})</h3>
-    ${feedback.map((f) => `<p style="border-top:1px solid var(--line);padding-top:8px"><b>${esc(f.email || 'user')}</b> <span style="color:var(--mut)">${esc(f.created_at.slice(0, 16).replace('T', ' '))}</span><br>${esc(f.message)}</p>`).join('') || '<p style="color:var(--mut)">None yet.</p>'}</div>`;
+    ${feedback.map((f) => `<p style="border-top:1px solid var(--line);padding-top:8px"><b>${esc(f.email || 'user')}</b> <span style="color:var(--mut)">${esc(f.created_at.slice(0, 16).replace('T', ' '))}</span><br>${esc(f.message)}</p>`).join('') || '<p style="color:var(--mut)">Nothing yet — sellers have been quiet.</p>'}</div>`;
   return page('Admin', body, { user });
 }
 
@@ -283,14 +283,14 @@ export function storefrontPage(store, products) {
 .pay{max-width:900px;margin:0 auto;padding:4px 16px 20px;color:#5a6b62;font-size:14px;white-space:pre-line}
 </style></head><body>
 <div class="head">${store.logo_path ? `<img class="logo" src="/uploads/${esc(store.logo_path)}" alt="">` : ''}
-<h1>${esc(store.name)}</h1><p>Tap + to add items, then order on WhatsApp 👇</p>
+<h1>${esc(store.name)}</h1><p>See something you like? Tap + to add it, then send your order on WhatsApp 👇</p>
 ${store.delivery_note ? `<p>${esc(store.delivery_note)}</p>` : ''}</div>
-<div class="grid">${cards || '<p style="padding:20px">No products yet — check back soon.</p>'}</div>
+<div class="grid">${cards || '<p style="padding:20px">Nothing on the shelves just yet — pop back soon, new things are on the way.</p>'}</div>
 ${store.payment_instructions ? `<div class="pay"><b>How to pay:</b>\n${esc(store.payment_instructions)}</div>` : ''}
 <div class="bar">
-  <input id="custName" placeholder="Your name (for the order)">
-  <input id="custAddr" placeholder="Delivery address">
-  <div class="total" id="totalLine">Basket is empty</div>
+  <input id="custName" placeholder="Your name">
+  <input id="custAddr" placeholder="Where should it be delivered?">
+  <div class="total" id="totalLine">Your basket's empty — tap + on anything you fancy</div>
   <button class="order" id="orderBtn" disabled>Order on WhatsApp</button>
 </div>
 <script>
@@ -304,7 +304,7 @@ document.querySelectorAll('.p-card').forEach(card=>{
 });
 function render(){
   const items=Object.values(basket); const total=items.reduce((a,i)=>a+i.price*i.qty,0);
-  document.getElementById('totalLine').textContent=items.length?('Total: '+SYM+' '+total.toLocaleString()+' · '+items.reduce((a,i)=>a+i.qty,0)+' item(s)'):'Basket is empty';
+  document.getElementById('totalLine').textContent=items.length?('Total: '+SYM+' '+total.toLocaleString()+' · '+items.reduce((a,i)=>a+i.qty,0)+' item(s)'):'Your basket\'s empty — tap + on anything you fancy';
   document.getElementById('orderBtn').disabled=!items.length;
 }
 document.getElementById('orderBtn').onclick=async ()=>{

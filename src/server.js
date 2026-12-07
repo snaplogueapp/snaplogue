@@ -4,7 +4,8 @@
 // see DEPLOY.md.
 import { createServer } from 'node:http';
 import { parse } from 'node:url';
-import { config, TIERS, money } from './config.js';
+import { timingSafeEqual } from 'node:crypto';
+import { config, TIERS, CURRENCIES, money } from './config.js';
 import * as db from './db.js';
 import * as storage from './storage.js';
 import * as whop from './whop.js';
@@ -109,22 +110,82 @@ async function handle(req, res) {
     return json(res, 200, whop.handleWebhookEvent(event));
   }
 
+  // ----- admin demo seeding (secret-gated; see DEPLOY.md) -----
+  // Lets the main agent create ready-made demo shops on the LIVE app (where
+  // DEV_MODE=0 and WHOP_DEV_BYPASS=0, so /dev-login is closed). Security:
+  //  - No DEMO_SEED_SECRET configured -> the route doesn't exist (404).
+  //  - The secret is compared with timingSafeEqual; a wrong/missing secret
+  //    gets the same flat 404 as any unknown path, so the door is invisible.
+  //  - Accounts created here are flagged: their email must end in
+  //    "@demo.snaplogue" — a domain nobody can receive mail at, so a seeded
+  //    account can never be signed into via a magic link. No session is
+  //    issued and normal auth is untouched.
+  //  - Idempotent per email: re-seeding returns the existing shop.
+  if (pathname === '/admin/seed-demo' && method === 'POST') {
+    if (!config.demoSeedSecret) return send(res, 404, 'Not found', 'text/plain');
+    const given = Buffer.from(String(req.headers['x-seed-secret'] || ''));
+    const expected = Buffer.from(config.demoSeedSecret);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return send(res, 404, 'Not found', 'text/plain');
+    }
+    const b = await bodyJson(req);
+    const email = String(b.email || '').trim().toLowerCase();
+    if (!email.endsWith('@demo.snaplogue') || email.length < 16) {
+      return json(res, 400, { error: 'email must be a @demo.snaplogue address (e.g. miles-kitchen@demo.snaplogue)' });
+    }
+    const tier = ['starter', 'shop', 'agency'].includes(b.tier) ? b.tier : 'shop';
+    const name = String(b.name || '').trim().slice(0, 80);
+    if (!name) return json(res, 400, { error: 'name is required' });
+    const products = Array.isArray(b.products) ? b.products.slice(0, 50) : [];
+    const user = db.upsertUser(email, { tier });
+    const existing = db.storesOfUser(user.id)[0];
+    if (existing) {
+      return json(res, 200, { ok: true, alreadySeeded: true, slug: existing.slug, url: `${config.baseUrl}/s/${existing.slug}`, products: db.countProducts(existing.id) });
+    }
+    if (db.storesOfUser(user.id).length >= TIERS[tier].stores) {
+      return json(res, 409, { error: `tier ${tier} allows ${TIERS[tier].stores} shop(s) and this account already has one` });
+    }
+    const store = db.createStore(user.id, {
+      slug: slugify(name), name,
+      whatsapp: cleanPhone(b.whatsapp) || '447700900123', // Ofcom fiction range if none given
+      currency: CURRENCIES[b.currency] ? b.currency : 'GBP',
+      payment_instructions: String(b.payment_instructions || '').slice(0, 1000),
+      delivery_note: String(b.delivery_note || '').slice(0, 300),
+      color: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#0e7a3d',
+      logo_path: null,
+    });
+    let created = 0;
+    for (const p of products) {
+      if (!p || !String(p.title || '').trim()) continue;
+      if (db.countProducts(store.id) >= TIERS[tier].products) break;
+      db.createProduct(store.id, {
+        title: String(p.title).slice(0, 140),
+        description: String(p.description || '').slice(0, 2000),
+        category: String(p.category || '').slice(0, 80),
+        price: p.price === '' || p.price == null ? null : Number(p.price),
+        images: [], status: 'published', ai_generated: !!p.ai_generated,
+      });
+      created++;
+    }
+    return json(res, 200, { ok: true, slug: store.slug, url: `${config.baseUrl}/s/${store.slug}`, products: created });
+  }
+
   // ----- auth -----
   if (pathname === '/login' && method === 'GET') return send(res, 200, loginPage({ devBypass: whop.devBypass() }));
   if (pathname === '/auth/request' && method === 'POST') {
     const form = await bodyForm(req);
     const email = String(form.email || '').trim().toLowerCase();
-    if (!email.includes('@')) return send(res, 200, loginPage({ error: 'Please enter a valid email.', devBypass: whop.devBypass() }));
+    if (!email.includes('@')) return send(res, 200, loginPage({ error: 'That email doesn’t look quite right — mind checking it?', devBypass: whop.devBypass() }));
     db.upsertUser(email);
     const t = db.createMagicToken(email);
     const link = `${config.baseUrl}/auth/verify?token=${t}`;
     console.log(`[auth] magic link for ${email}: ${link}`);
     if (config.devMode) return send(res, 200, loginPage({ devLink: link, devBypass: whop.devBypass() }));
-    return send(res, 200, loginPage({ devLink: '' }).replace('</form>', '</form><p class="note">Check your inbox — your sign-in link is on its way (valid 15 minutes).</p>'));
+    return send(res, 200, loginPage({ devLink: '' }).replace('</form>', '</form><p class="note">Check your inbox — your sign-in link is on its way. It works for the next 15 minutes.</p>'));
   }
   if (pathname === '/auth/verify' && method === 'GET') {
     const email = db.consumeMagicToken(query.token || '');
-    if (!email) return send(res, 200, loginPage({ error: 'That sign-in link has expired or was already used. Request a new one.' }));
+    if (!email) return send(res, 200, loginPage({ error: 'That link’s expired or already been used — they only work once. Pop your email in below and we’ll send you a fresh one.' }));
     let user = db.upsertUser(email);
     if (!user.tier) {
       const access = await whop.checkAccess(user);
@@ -185,7 +246,7 @@ async function handle(req, res) {
   // ----- stores -----
   if (pathname === '/stores/new' && method === 'GET') {
     if (db.storesOfUser(user.id).length >= TIERS[user.tier].stores)
-      return send(res, 200, storeFormPage(user, null, `Your ${TIERS[user.tier].name} plan includes ${TIERS[user.tier].stores} shop(s). Upgrade on Whop to add more.`));
+      return send(res, 200, storeFormPage(user, null, `Your ${TIERS[user.tier].name} plan includes ${TIERS[user.tier].stores} shop${TIERS[user.tier].stores > 1 ? 's' : ''} — want another one? You can upgrade on Whop whenever you like.`));
     return send(res, 200, storeFormPage(user));
   }
   if (pathname === '/stores/new' && method === 'POST') {
@@ -270,7 +331,7 @@ async function handle(req, res) {
     if (db.countProducts(store.id) < TIERS[user.tier].products) {
       db.createProduct(store.id, {
         title: 'Demo Product — Delete Me',
-        description: 'This sample product exists so you can see your shop working right away. Add your real products, then delete this one from the list below.',
+        description: 'We popped this in so you can see your shop working straight away. Add your real products, then delete this one from the list below — it won’t be missed.',
         category: 'Demo', price: 10, images: [], status: 'published', ai_generated: false,
       });
     }

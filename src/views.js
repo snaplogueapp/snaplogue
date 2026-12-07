@@ -68,7 +68,7 @@ export function page(title, body, { user } = {}) {
 <header class="top"><a class="logo" href="/">Snap<span>logue</span></a>
 <nav>${user ? `<a href="/dashboard">Dashboard</a> &nbsp;·&nbsp; <a href="/auth/logout">Log out</a>` : `<a href="/login">Log in</a> &nbsp; <a class="btn small" href="#pricing">Get your shop</a>`}</nav></header>
 ${body}
-<footer>Snaplogue — ${esc(PROMISE)}<br>One-time payment. No subscription. No monthly bill, ever.</footer>
+<footer>Snaplogue — ${esc(PROMISE)}<br>You pay once. There's no subscription, and there's no monthly bill — ever.</footer>
 </div></body></html>`;
 }
 
@@ -77,7 +77,7 @@ ${body}
 // line appears here AND in the price block above.)
 const FAQ = [
   ['I already have a WhatsApp number my customers know. Do I have to change it?', 'No. Your WhatsApp stays exactly as it is. Nothing to delete, nothing to verify. Snaplogue gives you a catalogue link; when a customer orders, the order arrives as a normal message in the WhatsApp you already have. The big platforms make you delete your account and start over on their API — we never ask for that.'],
-  ['Is there a setup fee?', 'None. The price of your plan is the whole price: $19, $39 or $79, once. There is no onboarding fee, no activation fee, and no paid “help package” waiting at the hard steps — the wizard is four questions and your first product can be live in about a minute.'],
+  ['Is there a setup fee?', 'Nope. The price of your plan is the whole price: $19, $39 or $79, once. No onboarding fee, no activation fee, and no paid “help package” waiting for you at the tricky steps — the setup is four questions, and your first product can be live in about a minute.'],
   ['Do you charge per message, like the big WhatsApp platforms?', 'We don’t have per-message charges — there is no per-message pricing in Snaplogue at all. Orders land in your normal WhatsApp, and receiving them costs exactly what receiving any WhatsApp message costs: nothing. No wallet, no message packs, no surprise bill at the end of the month.'],
   ['What if I need a bigger plan later?', 'Tiers are one-time too. Upgrading later costs just the difference between the two plans, paid once — you never restart a bill, and there is nothing that renews. Your shop, products and link carry over untouched.'],
   ['How do I cancel?', 'There is nothing to cancel. There is no subscription, no renewal date and no wallet balance to lose. You paid once and the shop is yours — and you can export your full product list as a CSV file at any time, in one click, from your products page.'],
@@ -187,17 +187,17 @@ export function landingPage(user) {
 
 export function loginPage({ devLink = '', error = '', devBypass = false } = {}) {
   const body = `<div class="formbox">
-  <h2 style="margin-top:0">Log in</h2>
-  <p style="color:var(--mut)">Use the <b>same email</b> you bought with on Whop. We email you a sign-in link — no password to remember.</p>
+  <h2 style="margin-top:0">Welcome back</h2>
+  <p style="color:var(--mut)">Pop in the <b>same email</b> you used on Whop and we'll send you a sign-in link. That's it — no password to remember, ever.</p>
   ${error ? `<p class="err">${esc(error)}</p>` : ''}
-  ${devLink ? `<p class="note"><b>Dev mode:</b> no mail server is connected locally, so here is your sign-in link:<br><a href="${esc(devLink)}">${esc(devLink)}</a></p>` : ''}
+  ${devLink ? `<p class="note"><b>Dev mode:</b> there's no mail server connected on this local copy, so here's your sign-in link directly:<br><a href="${esc(devLink)}">${esc(devLink)}</a></p>` : ''}
   <form method="post" action="/auth/request">
     <label>Your email</label>
     <input type="email" name="email" required placeholder="you@example.com">
     <button class="btn" style="width:100%">Email me my sign-in link</button>
   </form>
   ${devBypass ? `<hr style="margin:20px 0;border:0;border-top:1px solid var(--line)">
-  <p style="color:var(--mut);font-size:14px"><b>Demo mode (Whop bypass ON):</b> pick a tier to explore exactly what a buyer of that plan sees.</p>
+  <p style="color:var(--mut);font-size:14px"><b>Demo mode (Whop bypass ON):</b> pick a plan below and have a wander — you'll see exactly what a buyer on that plan sees.</p>
   <form method="post" action="/dev-login">
     <label>Email</label><input type="email" name="email" required placeholder="demo@example.com">
     <label>Plan to demo</label>
@@ -210,11 +210,11 @@ export function loginPage({ devLink = '', error = '', devBypass = false } = {}) 
 
 export function noAccessPage(user) {
   const body = `<div class="formbox">
-  <h2 style="margin-top:0">Your plan is not active yet</h2>
-  <p style="color:var(--mut)">You are signed in as <b>${esc(user.email)}</b>, but we could not find a Snaplogue purchase for this email.</p>
-  <p style="color:var(--mut)">Buy once on Whop with <b>this same email</b>, and your access switches on automatically — no key to type, nothing to install.</p>
+  <h2 style="margin-top:0">Nearly there — your plan's not active yet</h2>
+  <p style="color:var(--mut)">You're signed in as <b>${esc(user.email)}</b>, but we can't find a Snaplogue purchase under this email yet.</p>
+  <p style="color:var(--mut)">Grab a plan on Whop using <b>this same email</b> and your access switches on by itself — no key to type in, nothing to install.</p>
   <a class="btn" href="/#pricing" style="width:100%;text-align:center">See the one-time plans</a>
-  <p style="color:var(--mut);font-size:14px;margin-top:16px">Already bought with a different email? Log out and sign in with that email instead.</p>
+  <p style="color:var(--mut);font-size:14px;margin-top:16px">Bought with a different email? It happens — just log out and sign back in with that one.</p>
   </div>`;
   return page('Plan not active', body, { user });
 }

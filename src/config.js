@@ -32,6 +32,9 @@ export const config = {
   // directs new users to gemini-3.5-flash-lite. Override via GEMINI_MODEL.
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   adminEmail: (process.env.ADMIN_EMAIL || '').toLowerCase(),
+  // Demo-shop seeding door for the main agent (see DEPLOY.md "Seeding demo
+  // shops on the live app"). Empty = the endpoint is fully disabled (404).
+  demoSeedSecret: process.env.DEMO_SEED_SECRET || '',
   dataDir: process.env.DATA_DIR || './data',
 };
 
