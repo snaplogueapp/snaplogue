@@ -103,7 +103,7 @@ async function handle(req, res) {
   // ----- Whop webhook -----
   if (pathname === '/webhooks/whop' && method === 'POST') {
     const raw = await readBody(req);
-    if (!whop.verifyWebhookSignature(raw, req.headers['whop-signature'] || req.headers['x-whop-signature'])) {
+    if (!whop.verifyWebhookSignature(raw, req.headers)) {
       return json(res, 401, { error: 'bad-signature' });
     }
     let event; try { event = JSON.parse(raw.toString('utf8')); } catch { return json(res, 400, { error: 'bad-json' }); }

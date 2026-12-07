@@ -66,12 +66,39 @@ export async function validateLicenseKey(key, email) {
 }
 
 // ---- webhook ----
-export function verifyWebhookSignature(rawBody, signatureHeader) {
+// Whop signs with the Standard Webhooks scheme: the `webhook-signature`
+// header carries "v1,<base64>", computed as HMAC-SHA256 over
+// "{webhook-id}.{webhook-timestamp}.{raw body}", keyed by the webhook
+// secret (the base64 part after the "ws_" prefix, decoded). Timestamps
+// more than 5 minutes old are rejected. A legacy hex-HMAC check is kept
+// as a fallback for older deliveries.
+export function verifyWebhookSignature(rawBody, headers = {}) {
   if (!config.whopWebhookSecret) return config.devMode; // local testing only
-  if (!signatureHeader) return false;
-  const expected = createHmac('sha256', config.whopWebhookSecret).update(rawBody).digest('hex');
+  const secret = config.whopWebhookSecret;
+  const id = headers['webhook-id'];
+  const timestamp = headers['webhook-timestamp'];
+  const sigHeader = headers['webhook-signature'];
+  if (id && timestamp && sigHeader) {
+    const ts = Number(timestamp);
+    if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) return false;
+    let key;
+    try { key = Buffer.from(String(secret).split('_').slice(1).join('_'), 'base64'); } catch { key = Buffer.alloc(0); }
+    if (!key || key.length === 0) key = Buffer.from(String(secret));
+    const signed = `${id}.${timestamp}.${Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody)}`;
+    const expected = createHmac('sha256', key).update(signed).digest('base64');
+    for (const part of String(sigHeader).split(/\s+/)) {
+      const sig = part.startsWith('v1,') ? part.slice(3) : '';
+      if (!sig) continue;
+      try { if (timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) return true; } catch { /* keep trying */ }
+    }
+    return false;
+  }
+  // Legacy fallback: hex HMAC of the body alone, whop-signature header.
+  const legacy = headers['whop-signature'] || headers['x-whop-signature'];
+  if (!legacy) return false;
+  const expectedHex = createHmac('sha256', secret).update(rawBody).digest('hex');
   try {
-    return timingSafeEqual(Buffer.from(expected), Buffer.from(String(signatureHeader).replace(/^sha256=/, '')));
+    return timingSafeEqual(Buffer.from(expectedHex), Buffer.from(String(legacy).replace(/^sha256=/, '')));
   } catch { return false; }
 }
 

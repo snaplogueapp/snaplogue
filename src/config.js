@@ -48,7 +48,7 @@ export const tierOf = (key) => TIERS[key] || null;
 
 // International-first ordering (GBP/EUR/USD lead); local rails stay available.
 export const CURRENCIES = {
-  GBP: '£', EUR: '€', USD: '$', AED: 'AED', SAR: 'SAR', PKR: 'Rs', INR: '₹', BDT: '৳',
+  GBP: '£', EUR: '€', USD: '$', AED: 'AED', SAR: 'SAR', PKR: 'Rs', INR: '₹', BDT: '৳', COP: '$',
 };
 export const money = (currency, n) => {
   const sym = CURRENCIES[currency] || currency + ' ';
