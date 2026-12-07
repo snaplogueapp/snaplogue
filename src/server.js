@@ -10,6 +10,7 @@ import * as db from './db.js';
 import * as storage from './storage.js';
 import * as whop from './whop.js';
 import { draftProductCopy, aiMode } from './ai.js';
+import { sendMagicLinkEmail } from './mail.js';
 import { qrSvg } from './qr.js';
 import { landingPage, loginPage, noAccessPage, esc } from './views.js';
 import { dashboardPage, storeFormPage, productListPage, productFormPage, sharePage, adminPage, storefrontPage } from './app-views.js';
@@ -184,6 +185,9 @@ async function handle(req, res) {
     const t = db.createMagicToken(email);
     const link = `${config.baseUrl}/auth/verify?token=${t}`;
     console.log(`[auth] magic link for ${email}: ${link}`);
+    // Real delivery when Brevo is configured; a no-op otherwise, and it
+    // never throws — a mail failure must not break this page's response.
+    await sendMagicLinkEmail(email, link);
     if (config.devMode) return send(res, 200, loginPage({ devLink: link, devBypass: whop.devBypass() }));
     return send(res, 200, loginPage({ devLink: '' }).replace('</form>', '</form><p class="note">Check your inbox — your sign-in link is on its way. It works for the next 15 minutes.</p>'));
   }

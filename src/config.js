@@ -35,6 +35,10 @@ export const config = {
   // Demo-shop seeding door for the main agent (see DEPLOY.md "Seeding demo
   // shops on the live app"). Empty = the endpoint is fully disabled (404).
   demoSeedSecret: process.env.DEMO_SEED_SECRET || '',
+  // Transactional email (Brevo) — magic-link delivery. Empty key = nothing
+  // is sent: dev mode shows the link on screen, production only logs it.
+  brevoApiKey: process.env.BREVO_API_KEY || '',
+  mailFrom: process.env.MAIL_FROM || 'bhai.urdu.a1@gmail.com',
   dataDir: process.env.DATA_DIR || './data',
 };
 
