@@ -79,17 +79,36 @@ export function verifyWebhookSignature(rawBody, headers = {}) {
   const timestamp = headers['webhook-timestamp'];
   const sigHeader = headers['webhook-signature'];
   if (id && timestamp && sigHeader) {
-    const ts = Number(timestamp);
-    if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) return false;
-    let key;
-    try { key = Buffer.from(String(secret).split('_').slice(1).join('_'), 'base64'); } catch { key = Buffer.alloc(0); }
-    if (!key || key.length === 0) key = Buffer.from(String(secret));
-    const signed = `${id}.${timestamp}.${Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody)}`;
-    const expected = createHmac('sha256', key).update(signed).digest('base64');
+    // Timestamp may arrive in seconds or milliseconds; allow 5 minutes either way.
+    let ts = Number(timestamp);
+    if (!Number.isFinite(ts)) return false;
+    if (ts > 1e12) ts = ts / 1000;
+    if (Math.abs(Date.now() / 1000 - ts) > 300) return false;
+    const body = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody);
+    const signed = `${id}.${timestamp}.${body}`;
+    // Whop's docs are ambiguous about the exact key derivation, so accept a
+    // valid HMAC under any of the documented forms — every candidate is keyed
+    // by the same secret, so this does not weaken the check.
+    const keyCandidates = [];
+    try {
+      const decoded = Buffer.from(String(secret).split('_').slice(1).join('_'), 'base64');
+      if (decoded.length) keyCandidates.push(decoded);
+    } catch { /* fall through */ }
+    keyCandidates.push(Buffer.from(String(secret)));
+    try {
+      const whole = Buffer.from(String(secret), 'base64');
+      if (whole.length) keyCandidates.push(whole);
+    } catch { /* fall through */ }
+    const sigCandidates = [];
     for (const part of String(sigHeader).split(/\s+/)) {
-      const sig = part.startsWith('v1,') ? part.slice(3) : '';
-      if (!sig) continue;
-      try { if (timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) return true; } catch { /* keep trying */ }
+      if (part.startsWith('v1,')) sigCandidates.push(part.slice(3));
+      else if (part) sigCandidates.push(part);
+    }
+    for (const key of keyCandidates) {
+      const expected = createHmac('sha256', key).update(signed).digest('base64');
+      for (const sig of sigCandidates) {
+        try { if (timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) return true; } catch { /* keep trying */ }
+      }
     }
     return false;
   }
