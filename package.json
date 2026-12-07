@@ -1,0 +1,1 @@
+{"description":"Snaplogue — WhatsApp AI Catalogue Builder. One-time price, AI builds your catalogue from photos, orders land on WhatsApp.","engines":{"node":">=22"},"name":"dukaan-ai","private":true,"scripts":{"dev":"WHOP_DEV_BYPASS=1 DEV_MODE=1 node src/server.js","start":"node src/server.js","test":"node --test test/flow.test.mjs"},"type":"module","version":"1.0.0"}

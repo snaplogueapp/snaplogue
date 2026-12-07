@@ -1,0 +1,54 @@
+// Central config — everything comes from env so the same code runs locally
+// and on Cloudflare (where vars come from the dashboard / wrangler secrets).
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+// tiny .env loader for local dev (no dependency)
+const envFile = join(process.cwd(), '.env');
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, 'utf8').split('\n')) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/i);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
+  }
+}
+
+export const config = {
+  port: Number(process.env.PORT || 8787),
+  baseUrl: (process.env.BASE_URL || `http://localhost:${process.env.PORT || 8787}`).replace(/\/$/, ''),
+  devMode: process.env.DEV_MODE === '1',
+  whopDevBypass: process.env.WHOP_DEV_BYPASS === '1',
+  devDefaultTier: process.env.DEV_DEFAULT_TIER || 'shop',
+  whopApiKey: process.env.WHOP_API_KEY || '',
+  whopWebhookSecret: process.env.WHOP_WEBHOOK_SECRET || '',
+  whopProducts: {
+    starter: process.env.WHOP_PRODUCT_STARTER || '',
+    shop: process.env.WHOP_PRODUCT_SHOP || '',
+    agency: process.env.WHOP_PRODUCT_AGENCY || '',
+  },
+  aiMode: process.env.AI_MODE || (process.env.GEMINI_API_KEY ? 'gemini' : 'mock'),
+  geminiApiKey: process.env.GEMINI_API_KEY || '',
+  // Default verified live 2026-12-07: Google's API rejects gemini-2.0-flash /
+  // gemini-2.5-flash for new accounts ("no longer available to new users") and
+  // directs new users to gemini-3.5-flash-lite. Override via GEMINI_MODEL.
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+  adminEmail: (process.env.ADMIN_EMAIL || '').toLowerCase(),
+  dataDir: process.env.DATA_DIR || './data',
+};
+
+// ---- Tier definitions (from saas-research.md §5 — do not change casually) ----
+export const TIERS = {
+  starter: { name: 'Starter', price: 19, stores: 1, products: 50,    aiCredits: 30  },
+  shop:    { name: 'Shop',    price: 39, stores: 1, products: 300,   aiCredits: 150 },
+  agency:  { name: 'Agency',  price: 79, stores: 3, products: 10000, aiCredits: 500 },
+};
+export const tierOf = (key) => TIERS[key] || null;
+
+// International-first ordering (GBP/EUR/USD lead); local rails stay available.
+export const CURRENCIES = {
+  GBP: '£', EUR: '€', USD: '$', AED: 'AED', SAR: 'SAR', PKR: 'Rs', INR: '₹', BDT: '৳',
+};
+export const money = (currency, n) => {
+  const sym = CURRENCIES[currency] || currency + ' ';
+  const v = Number(n || 0);
+  return sym + ' ' + (Number.isInteger(v) ? v.toLocaleString('en-US') : v.toFixed(2));
+};

@@ -1,0 +1,61 @@
+# Render blueprint — Snaplogue (zero-dependency Node web service)
+# Hosting pivot 2026-12-07: Cloudflare sign-up is blocked, so Render is the
+# launch host. The Cloudflare plan in DEPLOY.md is superseded for hosting
+# (its Whop/Gemini sections still apply).
+#
+# HOW TO USE: create the Render account, then New + -> Blueprint, point it at
+# the repo/zip containing this file. Render reads this file, creates the free
+# web service, and prompts for every env var marked `sync: false` — those are
+# the values WE MUST FILL AT DEPLOY (no real secrets live in this file).
+services:
+  - type: web
+    name: snaplogue
+    runtime: node
+    plan: free
+    # Zero dependencies (package.json has none): `npm install` is a fast no-op,
+    # kept only because Render expects a build command.
+    buildCommand: npm install
+    # package.json "start": node src/server.js — the server listens on
+    # process.env.PORT (config.js), which Render sets automatically.
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      # --- runtime pinning: node:sqlite needs Node >= 22 (see package.json engines)
+      - key: NODE_VERSION
+        value: "22"
+      # --- secrets: fill in the Render dashboard at deploy, never in git
+      - key: GEMINI_API_KEY
+        sync: false # from aistudio.google.com -> "Get API key" (free tier)
+      - key: WHOP_API_KEY
+        sync: false # from Whop -> Settings -> Developer
+      - key: WHOP_WEBHOOK_SECRET
+        sync: false # created when the Whop webhook is registered (DEPLOY.md step 4)
+      # --- Whop product ids: fill at deploy (Whop store, step 4 of DEPLOY.md)
+      - key: WHOP_PRODUCT_STARTER
+        sync: false
+      - key: WHOP_PRODUCT_SHOP
+        sync: false
+      - key: WHOP_PRODUCT_AGENCY
+        sync: false
+      # --- public URL: set AFTER the first deploy to the real onrender.com URL
+      #     (magic sign-in links and QR codes are built from it)
+      - key: BASE_URL
+        sync: false
+      # --- plain config
+      - key: ADMIN_EMAIL
+        sync: false # the boss's email; gets the /admin feedback view
+      - key: AI_MODE
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite # verified live; 2.0/2.5 Flash are closed to new accounts
+      - key: DEV_MODE
+        value: "0" # demo doors closed in production
+      - key: WHOP_DEV_BYPASS
+        value: "0" # demo doors closed in production
+      # Writable data path for the SQLite DB + uploaded images.
+      # WARNING: Render's free filesystem is EPHEMERAL — this directory is wiped
+      # on every redeploy and spin-down, so all shops/products/users reset.
+      # Fine for first demos; real persistence needs an external DB (see
+      # DEPLOY.md "Render deploy path").
+      - key: DATA_DIR
+        value: ./data
