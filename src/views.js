@@ -88,7 +88,6 @@ const FAQ = [
 export function landingPage(user) {
   const body = `
 <div class="hero">
-  <div class="anchor">$39 once — vs $29 every month, forever, for the tools you use now</div>
   <h1>${esc(PROMISE)}</h1>
   <p class="sub">Upload photos of your products. AI writes your catalogue in English — with Urdu, Roman Urdu, Spanish and more available when you want them. Customers order in one tap — and the order lands in your WhatsApp, ready to confirm.</p>
   <a class="btn" href="#pricing">Build my shop — pay once</a>
