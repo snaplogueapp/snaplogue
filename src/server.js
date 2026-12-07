@@ -158,12 +158,16 @@ async function handle(req, res) {
     for (const p of products) {
       if (!p || !String(p.title || '').trim()) continue;
       if (db.countProducts(store.id) >= TIERS[tier].products) break;
+      let images = [];
+      if (p.image_base64 && typeof p.image_base64 === 'string' && p.image_base64.length < 4000000) {
+        try { images = [storage.putImage(Buffer.from(p.image_base64, 'base64'), p.image_mime || 'image/jpeg')]; } catch { images = []; }
+      }
       db.createProduct(store.id, {
         title: String(p.title).slice(0, 140),
         description: String(p.description || '').slice(0, 2000),
         category: String(p.category || '').slice(0, 80),
         price: p.price === '' || p.price == null ? null : Number(p.price),
-        images: [], status: 'published', ai_generated: !!p.ai_generated,
+        images, status: 'published', ai_generated: !!p.ai_generated,
       });
       created++;
     }
