@@ -122,6 +122,8 @@ async function handle(req, res) {
   //    account can never be signed into via a magic link. No session is
   //    issued and normal auth is untouched.
   //  - Idempotent per email: re-seeding returns the existing shop.
+  //    With "update": true in the body, the shop's products are replaced
+  //    with the payload's instead (same secret, same guards).
   if (pathname === '/admin/seed-demo' && method === 'POST') {
     if (!config.demoSeedSecret) return send(res, 404, 'Not found', 'text/plain');
     const given = Buffer.from(String(req.headers['x-seed-secret'] || ''));
@@ -138,9 +140,38 @@ async function handle(req, res) {
     const name = String(b.name || '').trim().slice(0, 80);
     if (!name) return json(res, 400, { error: 'name is required' });
     const products = Array.isArray(b.products) ? b.products.slice(0, 50) : [];
+    // Shared by fresh seeds and update mode: creates the payload's products
+    // on a store, honouring the tier's product cap. Returns how many were made.
+    const createProducts = (storeId) => {
+      let created = 0;
+      for (const p of products) {
+        if (!p || !String(p.title || '').trim()) continue;
+        if (db.countProducts(storeId) >= TIERS[tier].products) break;
+        let images = [];
+        if (p.image_base64 && typeof p.image_base64 === 'string' && p.image_base64.length < 4000000) {
+          try { images = [storage.putImage(Buffer.from(p.image_base64, 'base64'), p.image_mime || 'image/jpeg')]; } catch { images = []; }
+        }
+        db.createProduct(storeId, {
+          title: String(p.title).slice(0, 140),
+          description: String(p.description || '').slice(0, 2000),
+          category: String(p.category || '').slice(0, 80),
+          price: p.price === '' || p.price == null ? null : Number(p.price),
+          images, status: 'published', ai_generated: !!p.ai_generated,
+        });
+        created++;
+      }
+      return created;
+    };
     const user = db.upsertUser(email, { tier });
     const existing = db.storesOfUser(user.id)[0];
     if (existing) {
+      // Update mode: replace the shop's products in place. Without update,
+      // the old idempotent behaviour is untouched.
+      if (b.update === true) {
+        for (const p of db.productsOfStore(existing.id)) db.deleteProduct(p.id);
+        const created = createProducts(existing.id);
+        return json(res, 200, { ok: true, updated: true, slug: existing.slug, url: `${config.baseUrl}/s/${existing.slug}`, products: created });
+      }
       return json(res, 200, { ok: true, alreadySeeded: true, slug: existing.slug, url: `${config.baseUrl}/s/${existing.slug}`, products: db.countProducts(existing.id) });
     }
     if (db.storesOfUser(user.id).length >= TIERS[tier].stores) {
@@ -155,23 +186,7 @@ async function handle(req, res) {
       color: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#0e7a3d',
       logo_path: null,
     });
-    let created = 0;
-    for (const p of products) {
-      if (!p || !String(p.title || '').trim()) continue;
-      if (db.countProducts(store.id) >= TIERS[tier].products) break;
-      let images = [];
-      if (p.image_base64 && typeof p.image_base64 === 'string' && p.image_base64.length < 4000000) {
-        try { images = [storage.putImage(Buffer.from(p.image_base64, 'base64'), p.image_mime || 'image/jpeg')]; } catch { images = []; }
-      }
-      db.createProduct(store.id, {
-        title: String(p.title).slice(0, 140),
-        description: String(p.description || '').slice(0, 2000),
-        category: String(p.category || '').slice(0, 80),
-        price: p.price === '' || p.price == null ? null : Number(p.price),
-        images, status: 'published', ai_generated: !!p.ai_generated,
-      });
-      created++;
-    }
+    const created = createProducts(store.id);
     return json(res, 200, { ok: true, slug: store.slug, url: `${config.baseUrl}/s/${store.slug}`, products: created });
   }
 
