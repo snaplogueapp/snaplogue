@@ -71,7 +71,18 @@ function authRateLimited(email, ip) {
   };
   return prune(`e:${email}`, 3) || prune(`i:${ip}`, 30);
 }
-const currentUser = (req) => db.userForSession(cookies(req).duk_session);
+// Entitlement resolution. The owner's own account (ADMIN_EMAIL) always has
+// full access — the top (Agency) tier — whatever Whop says about it: the
+// owner must never be locked out of his own product by a missing or lapsed
+// Whop membership record. This is a read-time override on the resolved
+// user only: nothing is written to the user record, no Whop membership is
+// created or implied, and the match is the exact ADMIN_EMAIL address, so
+// buyers' Whop gating (webhook provisioning, checkAccess, the no-plan
+// lock below) is completely untouched.
+const withEntitlement = (user) => (user && config.adminEmail && user.email === config.adminEmail && user.tier !== 'agency'
+  ? { ...user, tier: 'agency' }
+  : user);
+const currentUser = (req) => withEntitlement(db.userForSession(cookies(req).duk_session));
 
 // Seed the demo shop (pricing-page proof object, REA blueprint order 11).
 db.ensureDemoStore();
