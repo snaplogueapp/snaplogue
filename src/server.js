@@ -5,6 +5,9 @@
 import { createServer } from 'node:http';
 import { parse } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config, TIERS, CURRENCIES, money } from './config.js';
 import * as db from './db.js';
 import * as storage from './storage.js';
@@ -12,12 +15,16 @@ import * as whop from './whop.js';
 import { draftProductCopy, aiMode } from './ai.js';
 import { sendMagicLinkEmail } from './mail.js';
 import { qrSvg } from './qr.js';
-import { landingPage, loginPage, noAccessPage, esc } from './views.js';
+import { landingPage, loginPage, sentPage, mailDownPage, expiredPage, notFoundPage, noAccessPage, privacyPage, termsPage, esc } from './views.js';
 import { dashboardPage, storeFormPage, productListPage, productFormPage, sharePage, adminPage, storefrontPage } from './app-views.js';
 
 // ---------- helpers ----------
 const send = (res, status, body, type = 'text/html; charset=utf-8', extra = {}) => {
-  res.writeHead(status, { 'Content-Type': type, ...extra });
+  // Baseline browser protections on every HTML page (QA m2).
+  const headers = type.startsWith('text/html')
+    ? { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN' }
+    : {};
+  res.writeHead(status, { 'Content-Type': type, ...headers, ...extra });
   res.end(body);
 };
 const redirect = (res, to) => { res.writeHead(302, { Location: to }); res.end(); };
@@ -37,7 +44,33 @@ async function bodyForm(req) {
   return Object.fromEntries(new URLSearchParams(raw));
 }
 const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map((s) => s.trim().split(/=(.*)/s).slice(0, 2)).filter((p) => p[0]));
-const sessionCookie = (sid) => ({ 'Set-Cookie': `duk_session=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 86400}` });
+const sessionCookie = (sid) => ({
+  // Secure on real (https) deployments; left off for localhost dev/tests (QA m1).
+  'Set-Cookie': `duk_session=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 86400}${/localhost|127\.0\.0\.1/.test(config.baseUrl) ? '' : '; Secure'}`,
+});
+
+// ---------- static brand/design assets (designer deliverable) ----------
+const assetDir = join(dirname(fileURLToPath(import.meta.url)), 'assets');
+const readAsset = (name, type) => { try { return { body: readFileSync(join(assetDir, name)), type }; } catch { return null; } };
+const ASSETS = {
+  '/assets/app.css': readAsset('app.css', 'text/css; charset=utf-8'),
+  '/assets/storefront.css': readAsset('storefront.css', 'text/css; charset=utf-8'),
+  '/brand/snaplogue-logo.png': readAsset('snaplogue-logo.png', 'image/png'),
+};
+
+// ---------- sign-in rate limiting (QA M6) ----------
+// In-memory sliding window: at most 3 link requests per email and 30 per
+// IP per hour. Sign-in email must never be an open relay.
+const authHits = new Map();
+function authRateLimited(email, ip) {
+  const nowMs = Date.now();
+  const prune = (key, limit) => {
+    const arr = (authHits.get(key) || []).filter((t) => nowMs - t < 3600e3);
+    if (arr.length >= limit) { authHits.set(key, arr); return true; }
+    arr.push(nowMs); authHits.set(key, arr); return false;
+  };
+  return prune(`e:${email}`, 3) || prune(`i:${ip}`, 30);
+}
 const currentUser = (req) => db.userForSession(cookies(req).duk_session);
 
 // Seed the demo shop (pricing-page proof object, REA blueprint order 11).
@@ -58,7 +91,18 @@ async function handle(req, res) {
   const method = req.method;
 
   // ----- public -----
-  if (pathname === '/' && method === 'GET') return send(res, 200, landingPage(currentUser(req)));
+  if (pathname === '/' && method === 'GET') {
+    const demoStore = db.getStoreBySlug('demo');
+    const demoProducts = demoStore ? db.productsOfStore(demoStore.id, true) : [];
+    return send(res, 200, landingPage(currentUser(req), demoStore, demoProducts));
+  }
+
+  if (pathname === '/privacy' && method === 'GET') return send(res, 200, privacyPage(currentUser(req)));
+  if (pathname === '/terms' && method === 'GET') return send(res, 200, termsPage(currentUser(req)));
+
+  if (ASSETS[pathname] && method === 'GET') {
+    return send(res, 200, ASSETS[pathname].body, ASSETS[pathname].type, { 'Cache-Control': 'public, max-age=3600' });
+  }
 
   if (pathname.startsWith('/uploads/') && method === 'GET') {
     const key = pathname.slice('/uploads/'.length);
@@ -69,8 +113,16 @@ async function handle(req, res) {
 
   if (pathname.startsWith('/s/') && method === 'GET') {
     const store = db.getStoreBySlug(pathname.slice(3));
-    if (!store) return send(res, 404, 'Shop not found', 'text/plain');
-    return send(res, 200, storefrontPage(store, db.productsOfStore(store.id, true)));
+    if (!store) return send(res, 404, notFoundPage(currentUser(req)));
+    // Demo shops end with a buy band (designer BUY-PATH): the /s/demo
+    // showcase uses the "Want a shop like this one?" wording; seeded
+    // prospect demos (owner email @demo.snaplogue) open with "We built
+    // this demo for you, free." Real customer shops get no band — only
+    // the one-line footer credit.
+    const owner = db.getUserById(store.user_id);
+    const demo = store.slug === 'demo' ? 'showcase'
+      : (owner && owner.email.endsWith('@demo.snaplogue')) ? 'prospect' : false;
+    return send(res, 200, storefrontPage(store, db.productsOfStore(store.id, true), { demo }));
   }
 
   if (pathname.startsWith('/qr/') && pathname.endsWith('.svg') && method === 'GET') {
@@ -84,18 +136,34 @@ async function handle(req, res) {
     const b = await bodyJson(req);
     const store = db.getStoreBySlug(b.slug || '');
     if (!store || !Array.isArray(b.items) || !b.items.length) return json(res, 400, { error: 'bad-order' });
-    const items = b.items.map((i) => ({ title: String(i.title || '').slice(0, 120), qty: Math.max(1, Number(i.qty) || 1), price: Number(i.price) || 0 }));
-    const total = items.reduce((a, i) => a + i.qty * i.price, 0);
-    db.logOrderTap(store.id, items, total, b.customerName || '');
-    const lines = [
-      `*New Order — ${store.name}*`,
-      '--------------------------',
-      ...items.map((i, n) => `${n + 1}. ${i.title} x${i.qty} — ${money(store.currency, i.qty * i.price)}`),
-      '--------------------------',
-      `*Total: ${money(store.currency, total)}*`,
-    ];
-    if (b.customerName) lines.push(`Name: ${b.customerName}`);
-    if (b.customerAddress) lines.push(`Address: ${b.customerAddress}`);
+    // Validate every item against the shop's REAL products (QA M4): the
+    // client sends product IDs only — titles and prices come from the
+    // database, never from the request. A foreign or invented product ID
+    // rejects the whole order. Ask-for-price products (price null) order
+    // as "price on enquiry" and never enter the numeric total (QA M3).
+    const lines = [`*New Order — ${store.name}*`, '--------------------------'];
+    const logged = [];
+    let total = 0; let hasPriced = false; let hasEnquiry = false;
+    for (const raw of b.items.slice(0, 50)) {
+      const p = raw && raw.id ? db.getProduct(String(raw.id)) : null;
+      if (!p || p.store_id !== store.id || p.status !== 'published') return json(res, 400, { error: 'bad-order' });
+      const qty = Math.min(99, Math.max(1, Number(raw.qty) || 1));
+      logged.push({ title: p.title, qty, price: p.price });
+      if (p.price == null) {
+        hasEnquiry = true;
+        lines.push(`${logged.length}. ${p.title} x${qty} — price on enquiry`);
+      } else {
+        hasPriced = true;
+        total += qty * p.price;
+        lines.push(`${logged.length}. ${p.title} x${qty} — ${money(store.currency, qty * p.price)}`);
+      }
+    }
+    db.logOrderTap(store.id, logged, total, b.customerName || '');
+    lines.push('--------------------------');
+    if (hasPriced) lines.push(`*Total: ${money(store.currency, total)}*`);
+    if (hasEnquiry) lines.push('Prices marked "on enquiry" — please confirm them with me here.');
+    if (b.customerName) lines.push(`Name: ${String(b.customerName).slice(0, 120)}`);
+    if (b.customerAddress) lines.push(`Address: ${String(b.customerAddress).slice(0, 300)}`);
     if (store.payment_instructions) lines.push('', `Payment: ${store.payment_instructions.split('\n')[0]}`);
     const url = `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(lines.join('\n'))}`;
     return json(res, 200, { url });
@@ -134,11 +202,11 @@ async function handle(req, res) {
     const b = await bodyJson(req);
     const email = String(b.email || '').trim().toLowerCase();
     if (!email.endsWith('@demo.snaplogue') || email.length < 16) {
-      return json(res, 400, { error: 'email must be a @demo.snaplogue address (e.g. miles-kitchen@demo.snaplogue)' });
+      return json(res, 400, { error: 'Owner email must be a @demo.snaplogue address.' });
     }
     const tier = ['starter', 'shop', 'agency'].includes(b.tier) ? b.tier : 'shop';
     const name = String(b.name || '').trim().slice(0, 80);
-    if (!name) return json(res, 400, { error: 'name is required' });
+    if (!name) return json(res, 400, { error: 'Please give your shop a name.' });
     const products = Array.isArray(b.products) ? b.products.slice(0, 50) : [];
     // Shared by fresh seeds and update mode: creates the payload's products
     // on a store, honouring the tier's product cap. Returns how many were made.
@@ -175,7 +243,7 @@ async function handle(req, res) {
       return json(res, 200, { ok: true, alreadySeeded: true, slug: existing.slug, url: `${config.baseUrl}/s/${existing.slug}`, products: db.countProducts(existing.id) });
     }
     if (db.storesOfUser(user.id).length >= TIERS[tier].stores) {
-      return json(res, 409, { error: `tier ${tier} allows ${TIERS[tier].stores} shop(s) and this account already has one` });
+      return json(res, 409, { error: `Your ${TIERS[tier].name} plan includes ${TIERS[tier].stores} shop${TIERS[tier].stores > 1 ? 's' : ''}. This account already has ${TIERS[tier].stores}. To add another shop, upgrade your plan — upgrading costs only the difference, paid once.` });
     }
     const store = db.createStore(user.id, {
       slug: slugify(name), name,
@@ -195,20 +263,33 @@ async function handle(req, res) {
   if (pathname === '/auth/request' && method === 'POST') {
     const form = await bodyForm(req);
     const email = String(form.email || '').trim().toLowerCase();
-    if (!email.includes('@')) return send(res, 200, loginPage({ error: 'That email doesn’t look quite right — mind checking it?', devBypass: whop.devBypass() }));
-    db.upsertUser(email);
+    if (!email.includes('@')) return send(res, 200, loginPage({ error: 'That email does not look right — please check it and try again.', devBypass: whop.devBypass() }));
+    // Rate limit BEFORE any token or email work (QA M6), and no account
+    // row is created here — accounts appear only after a link is verified.
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (authRateLimited(email, ip)) {
+      return send(res, 200, loginPage({ error: 'You have asked for a few links in a row. Please wait a few minutes, then try once more — and use the newest link in your inbox, in this same browser.', devBypass: whop.devBypass() }));
+    }
     const t = db.createMagicToken(email);
     const link = `${config.baseUrl}/auth/verify?token=${t}`;
     console.log(`[auth] magic link for ${email}: ${link}`);
-    // Real delivery when Brevo is configured; a no-op otherwise, and it
-    // never throws — a mail failure must not break this page's response.
-    await sendMagicLinkEmail(email, link);
+    // Dev mode has no inbox to check: the link is shown on screen instead.
     if (config.devMode) return send(res, 200, loginPage({ devLink: link, devBypass: whop.devBypass() }));
-    return send(res, 200, loginPage({ devLink: '' }).replace('</form>', '</form><p class="note">Check your inbox — your sign-in link is on its way. It works for the next 15 minutes.</p>'));
+    // Truthful sign-in (QA B1): the "check your inbox" screen renders ONLY
+    // when an email really went out. Not configured or a failed send gets
+    // the mail-down screen, which says plainly that nothing was sent.
+    const out = await sendMagicLinkEmail(email, link);
+    if (out.sent) return send(res, 200, sentPage(email));
+    return send(res, 200, mailDownPage());
   }
   if (pathname === '/auth/verify' && method === 'GET') {
     const email = db.consumeMagicToken(query.token || '');
-    if (!email) return send(res, 200, loginPage({ error: 'That link’s expired or already been used — they only work once. Pop your email in below and we’ll send you a fresh one.' }));
+    if (!email) {
+      // Distinct, truthful reason per token state (QA M5) — never one
+      // generic "link doesn't work" for expired, used and replaced alike.
+      const info = db.magicTokenState(query.token || '');
+      return send(res, 200, expiredPage(info.state, info.email || ''));
+    }
     let user = db.upsertUser(email);
     if (!user.tier) {
       const access = await whop.checkAccess(user);
@@ -249,7 +330,7 @@ async function handle(req, res) {
     return res.end();
   }
   if (pathname === '/dev-login' && method === 'POST') {
-    if (!whop.devBypass()) return send(res, 403, 'Dev bypass is OFF.', 'text/plain');
+    if (!whop.devBypass()) return send(res, 403, 'This route is switched off.', 'text/plain');
     const form = await bodyForm(req);
     const email = String(form.email || '').trim().toLowerCase();
     if (!email.includes('@')) return redirect(res, '/login');
@@ -271,7 +352,7 @@ async function handle(req, res) {
 
   if (pathname === '/api/upload' && method === 'POST') {
     const b = await bodyJson(req);
-    if (!b.data) return json(res, 400, { error: 'no-data' });
+    if (!b.data) return json(res, 400, { error: 'That photo did not come through. Please choose the photo again.' });
     const key = storage.putImage(Buffer.from(b.data, 'base64'), b.mime || 'image/jpeg');
     return json(res, 200, { key, url: storage.imageUrl(key) });
   }
@@ -281,8 +362,9 @@ async function handle(req, res) {
   if (pathname === '/dashboard' && method === 'GET') {
     const stores = db.storesOfUser(user.id);
     const tapsByStore = {};
-    for (const s of stores) tapsByStore[s.id] = db.orderTapsOfStore(s.id, 8);
-    return send(res, 200, dashboardPage(user, stores, { used: db.aiUsedThisMonth(user.id) }, tapsByStore));
+    const countsByStore = {};
+    for (const s of stores) { tapsByStore[s.id] = db.orderTapsOfStore(s.id, 8); countsByStore[s.id] = db.countProducts(s.id); }
+    return send(res, 200, dashboardPage(user, stores, { used: db.aiUsedThisMonth(user.id) }, tapsByStore, countsByStore));
   }
 
   if (pathname === '/feedback' && method === 'POST') {
@@ -292,14 +374,14 @@ async function handle(req, res) {
   }
 
   if (pathname === '/admin' && method === 'GET') {
-    if (user.email !== config.adminEmail) return send(res, 403, 'Admins only.', 'text/plain');
+    if (user.email !== config.adminEmail) return send(res, 403, 'This page is for the Snaplogue team only.', 'text/plain');
     return send(res, 200, adminPage(user, db.allUsers(), db.allStores(), db.allFeedback()));
   }
 
   // ----- stores -----
   if (pathname === '/stores/new' && method === 'GET') {
     if (db.storesOfUser(user.id).length >= TIERS[user.tier].stores)
-      return send(res, 200, storeFormPage(user, null, `Your ${TIERS[user.tier].name} plan includes ${TIERS[user.tier].stores} shop${TIERS[user.tier].stores > 1 ? 's' : ''} — want another one? You can upgrade on Whop whenever you like.`));
+      return send(res, 200, storeFormPage(user, null, `Your ${TIERS[user.tier].name} plan includes ${TIERS[user.tier].stores} shop${TIERS[user.tier].stores > 1 ? 's' : ''}. This account already has ${TIERS[user.tier].stores}. To add another shop, upgrade your plan — upgrading costs only the difference, paid once.`));
     return send(res, 200, storeFormPage(user));
   }
   if (pathname === '/stores/new' && method === 'POST') {
@@ -384,7 +466,7 @@ async function handle(req, res) {
     if (db.countProducts(store.id) < TIERS[user.tier].products) {
       db.createProduct(store.id, {
         title: 'Demo Product — Delete Me',
-        description: 'We popped this in so you can see your shop working straight away. Add your real products, then delete this one from the list below — it won’t be missed.',
+        description: 'A sample product, here so you can see your shop working straight away. Add your real products, then delete this one from the list below.',
         category: 'Demo', price: 10, images: [], status: 'published', ai_generated: false,
       });
     }
@@ -421,7 +503,7 @@ async function handle(req, res) {
     return json(res, 200, { draft, source: draft.source || aiMode(), creditsLeft: Math.max(0, limit - after) });
   }
 
-  return send(res, 404, 'Not found', 'text/plain');
+  return send(res, 404, notFoundPage(user));
 }
 
 const server = createServer((req, res) => {

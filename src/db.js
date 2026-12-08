@@ -2,12 +2,13 @@
 // and every query below is a plain prepared statement, so porting = swapping
 // the three primitives (prepare/run/get/all) for D1's binding API.
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { config } from './config.js';
+import * as storage from './storage.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 mkdirSync(config.dataDir, { recursive: true });
@@ -46,6 +47,11 @@ export const setUserTier = (uid, tier) => q.run('UPDATE users SET tier = ? WHERE
 export function createMagicToken(email) {
   const t = token();
   const exp = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  // One live link per person: asking again SUPERSEDES the older unused links
+  // (used = 2), so the newest email is always the one that works — and a
+  // superseded link can still be told apart from an expired or used one,
+  // which is what magicTokenState below is for.
+  q.run('UPDATE magic_tokens SET used = 2 WHERE email = ? AND used = 0', email.toLowerCase());
   q.run('INSERT INTO magic_tokens (token, email, expires_at) VALUES (?,?,?)', t, email.toLowerCase(), exp);
   return t;
 }
@@ -54,6 +60,17 @@ export function consumeMagicToken(t) {
   if (!row || row.used || row.expires_at < now()) return null;
   q.run('UPDATE magic_tokens SET used = 1 WHERE token = ?', t);
   return row.email;
+}
+// Why a sign-in link did not work, in the user's terms — the verify page
+// shows a distinct, truthful message per state (QA M5).
+export function magicTokenState(t) {
+  if (!t) return { state: 'invalid' };
+  const row = q.get('SELECT * FROM magic_tokens WHERE token = ?', t);
+  if (!row) return { state: 'invalid' };
+  if (row.used === 2) return { state: 'replaced', email: row.email };
+  if (row.used === 1) return { state: 'used', email: row.email };
+  if (row.expires_at < now()) return { state: 'expired', email: row.email };
+  return { state: 'ok', email: row.email };
 }
 export function createSession(userId) {
   const sid = token();
@@ -116,31 +133,56 @@ export function aiConsume(uid) {
   return aiUsedThisMonth(uid);
 }
 
-// ---------- demo shop (REA blueprint order 11: the honest proof object) ----------
+// ---------- demo shop (the honest proof object) ----------
 // A real shop in the real schema, created through the same code paths as any
 // seller's shop, so the pricing page can link a live catalogue that the
-// product itself built. Idempotent; seeded at server start.
+// product itself built. It is a BAKERY (our marketing shows cakes, so the
+// showcase sells cakes), every product carries a real photo from
+// src/assets/demo/, and it is badged as a sample shop with clearly sample
+// payment details — no fake bank details presented as real (QA m4, M2).
+// Seeded at server start; if an older seed is found (different products),
+// the showcase is refreshed in place so a deploy updates it.
+const DEMO_SAMPLES = [
+  { title: 'Victoria Sponge Cake', description: 'Two light vanilla sponges with strawberry jam and fresh cream. Serves 8 to 10.', category: 'Cakes', price: 24, img: 'victoria-sponge.webp' },
+  { title: 'Red Velvet Celebration Cake', description: 'Deep red layers with cream-cheese frosting, finished with fresh berries. Serves 12.', category: 'Cakes', price: 38, img: 'red-velvet.webp' },
+  { title: 'Lemon Drizzle Loaf', description: 'Sharp, sticky lemon glaze over a soft butter loaf. Serves 6.', category: 'Bakes', price: 14, img: 'lemon-drizzle.webp' },
+  { title: 'Chocolate Fudge Cake', description: 'Dark chocolate sponge under a glossy fudge icing. Serves 10.', category: 'Cakes', price: 32, img: 'chocolate-fudge.webp' },
+  { title: 'Vanilla Cupcakes — Box of 6', description: 'Six vanilla cupcakes with swirled buttercream, boxed and ready to gift.', category: 'Cupcakes', price: 15, img: 'cupcakes.webp' },
+];
+const DEMO_FIELDS = {
+  name: 'Marigold Lane Bakery — Sample Shop',
+  whatsapp: '447700900123', // Ofcom reserved-for-fiction range: safe demo number
+  currency: 'GBP',
+  payment_instructions: 'SAMPLE — example payment details only:\nBank transfer: Example Bank, sort code 00-00-00, account 00000000\nCard payment: ask us for a payment link\nCash on delivery available locally',
+  delivery_note: 'Baked to order — collection, or local delivery in 2 to 3 days',
+  color: '#009555',
+  logo_path: null,
+};
+function demoImageKey(file) {
+  try {
+    const path = join(here, 'assets', 'demo', file);
+    if (!existsSync(path)) return null;
+    return storage.putImage(readFileSync(path), 'image/webp');
+  } catch { return null; }
+}
 export function ensureDemoStore() {
-  if (getStoreBySlug('demo')) return;
   const user = upsertUser('demo@dukaan-ai.example', { tier: 'shop' });
-  const store = createStore(user.id, {
-    slug: 'demo',
-    name: 'Marigold Lane — Sample Shop',
-    whatsapp: '447700900123', // Ofcom reserved-for-fiction range: safe demo number
-    currency: 'GBP',
-    payment_instructions: 'Bank transfer: Marigold Lane Ltd, sort code 04-06-75, account 12345678\nCard payment: ask us for a payment link\nCash on Delivery available in the UK',
-    delivery_note: 'Delivery in 2–3 days across the UK',
-    color: '#0e7a3d',
-    logo_path: null,
-  });
-  const samples = [
-    { title: 'Hand-Embroidered Lawn Kurti — Sage Green', description: 'A breathable lawn kurti with delicate hand embroidery at the neckline. Easy daytime fit, sizes S to XL, made for British summers and easy layering.', category: 'Women / Kurtis', price: 38 },
-    { title: 'Sterling Silver Jhumka Earrings', description: 'Classic bell-shaped jhumkas in 925 sterling silver with a soft antique finish. Light enough for all-day wear, boxed ready for gifting.', category: 'Jewellery', price: 18 },
-    { title: 'Saffron & Cardamom Biscuit Box (500g)', description: 'Small-batch butter biscuits baked with real saffron and crushed cardamom. Sealed box of about 24 biscuits — ships anywhere in the UK.', category: 'Food / Bakery', price: 12 },
-    { title: 'Block-Print Cotton Tote Bag', description: 'Sturdy cotton tote with a hand block-printed floral panel. Fits a 13-inch laptop, groceries, or a change of clothes for the gym run.', category: 'Accessories', price: 16 },
-    { title: 'Rose Attar Roll-On Perfume (10ml)', description: 'Alcohol-free rose attar in a travel roll-on. One swipe lasts the working day; the 10ml bottle slips into any handbag.', category: 'Beauty', price: 22 },
-  ];
-  for (const p of samples) createProduct(store.id, { ...p, images: [], status: 'published', ai_generated: true });
+  let store = getStoreBySlug('demo');
+  if (!store) store = createStore(user.id, { slug: 'demo', ...DEMO_FIELDS });
+  const current = productsOfStore(store.id);
+  const wantTitles = new Set(DEMO_SAMPLES.map((s) => s.title));
+  const upToDate = current.length === DEMO_SAMPLES.length
+    && current.every((p) => wantTitles.has(p.title) && JSON.parse(p.images || '[]').length > 0);
+  if (upToDate) return;
+  updateStore(store.id, DEMO_FIELDS);
+  for (const p of current) deleteProduct(p.id);
+  for (const s of DEMO_SAMPLES) {
+    const key = demoImageKey(s.img);
+    createProduct(store.id, {
+      title: s.title, description: s.description, category: s.category, price: s.price,
+      images: key ? [key] : [], status: 'published', ai_generated: true,
+    });
+  }
 }
 
 // ---------- feedback / admin ----------

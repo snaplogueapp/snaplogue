@@ -39,8 +39,15 @@ export const config = {
   // doesn't exist (404). Signs in ONLY the ADMIN_EMAIL account, for when
   // magic-link email delivery is unavailable.
   ownerLoginSecret: process.env.OWNER_LOGIN_SECRET || '',
-  // Transactional email (Brevo) — magic-link delivery. Empty key = nothing
-  // is sent: dev mode shows the link on screen, production only logs it.
+  // Transactional email — magic-link delivery. Two providers sit behind the
+  // same src/mail.js interface; whichever is configured is used (Mailjet
+  // first). NO provider configured = nothing is sent, and the sign-in page
+  // says so honestly (dev mode shows the link on screen instead).
+  // Mailjet: free plan, activated by verifying ONE sender address (a
+  // confirmation click in that inbox) — no domain, no organisation address.
+  mailjetApiKey: process.env.MAILJET_API_KEY || '',
+  mailjetSecretKey: process.env.MAILJET_SECRET_KEY || '',
+  mailjetApiUrl: process.env.MAILJET_API_URL || 'https://api.mailjet.com/v3.1/send',
   brevoApiKey: process.env.BREVO_API_KEY || '',
   mailFrom: process.env.MAIL_FROM || 'bhai.urdu.a1@gmail.com',
   dataDir: process.env.DATA_DIR || './data',
@@ -53,6 +60,17 @@ export const TIERS = {
   agency:  { name: 'Agency',  price: 79, stores: 3, products: 10000, aiCredits: 500 },
 };
 export const tierOf = (key) => TIERS[key] || null;
+
+// Where buyers actually pay — the live Whop product pages (verified live
+// 2026-12-08: Starter $19, Shop $39, Agency $79, all InStock). Every "buy"
+// button in the app points here; there is no other checkout.
+// The one promise phrase — identical everywhere (Oren John rule).
+export const PROMISE = 'Your WhatsApp shop, built by AI from your photos — pay once, never monthly.';
+export const WHOP_BUY = {
+  starter: 'https://whop.com/wedding-sheet-co/products/dukaan-ai-starter/',
+  shop: 'https://whop.com/wedding-sheet-co/products/dukaan-ai-shop/',
+  agency: 'https://whop.com/wedding-sheet-co/products/dukaan-ai-agency/',
+};
 
 // International-first ordering (GBP/EUR/USD lead); local rails stay available.
 export const CURRENCIES = {
