@@ -249,70 +249,256 @@ export function adminPage(user, users, stores, feedback) {
 }
 
 // ---------------- public storefront ----------------
+// Professional shop page: branded header, category filter chips, clickable
+// product view (overlay, basket-preserving), sticky basket bar, footer.
+// The .p-card / data-title / data-price / .p-desc / .p-cat markup contract is
+// kept — demo photo tooling parses those exact hooks.
+const BAG_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8h14l-1.2 12.1a1.8 1.8 0 0 1-1.8 1.9H8a1.8 1.8 0 0 1-1.8-1.9L5 8Z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/></svg>';
+
 export function storefrontPage(store, products) {
+  const cats = [];
+  for (const p of products) if (p.category && !cats.includes(p.category)) cats.push(p.category);
   const cards = products.map((p) => {
     const img = JSON.parse(p.images || '[]')[0];
-    return `<div class="p-card" data-id="${p.id}" data-title="${esc(p.title)}" data-price="${p.price ?? ''}">
-      ${img ? `<img src="/uploads/${esc(img)}" alt="${esc(p.title)}" loading="lazy">` : '<div class="noimg">No photo</div>'}
-      <div class="p-body"><div class="p-title">${esc(p.title)}</div>
+    return `<article class="p-card" data-id="${p.id}" data-title="${esc(p.title)}" data-price="${p.price ?? ''}" data-cat="${esc(p.category || '')}">
+      <button type="button" class="p-view" data-view="${p.id}" aria-label="View ${esc(p.title)}">
+      ${img ? `<img src="/uploads/${esc(img)}" alt="${esc(p.title)}" loading="lazy">` : `<span class="noimg">${BAG_SVG}<span>No photo</span></span>`}
+      </button>
+      <div class="p-body">
+      <button type="button" class="p-title" data-view="${p.id}">${esc(p.title)}</button>
       ${p.category ? `<div class="p-cat">${esc(p.category)}</div>` : ''}
       <p class="p-desc">${esc(p.description || '')}</p>
       <div class="p-row"><span class="p-price">${p.price != null ? money(store.currency, p.price) : 'Ask for price'}</span>
-      <span class="qty"><button type="button" class="qbtn minus" aria-label="Remove one ${esc(p.title)}">−</button><span class="qval" aria-live="polite">0</span><button type="button" class="qbtn plus" aria-label="Add one ${esc(p.title)}">+</button></span></div></div></div>`;
+      <span class="qty"><button type="button" class="qbtn minus" data-act="minus" aria-label="Remove one ${esc(p.title)}">−</button><span class="qval" aria-live="polite">0</span><button type="button" class="qbtn plus" data-act="plus" aria-label="Add one ${esc(p.title)}">+</button></span></div></div></article>`;
   }).join('');
+  const chips = cats.length > 1 ? `<nav class="chips" aria-label="Categories">
+    <button type="button" class="chip on" data-filter="">All</button>${cats.map((c) => `<button type="button" class="chip" data-filter="${esc(c)}">${esc(c)}</button>`).join('')}
+  </nav>` : '';
+  const jsProducts = products.map((p) => ({
+    id: p.id, title: p.title, price: p.price == null ? null : Number(p.price),
+    priceText: p.price != null ? money(store.currency, p.price) : 'Ask for price',
+    desc: p.description || '', cat: p.category || '',
+    img: (JSON.parse(p.images || '[]')[0] || ''),
+  }));
+  const productsJson = JSON.stringify(jsProducts).replace(/</g, '\\u003c');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(store.name)} — order on WhatsApp</title>
+<meta name="description" content="${esc(store.name)} — browse the catalogue and order on WhatsApp.">
 <style>
-:root{--brand:${esc(store.color || '#0e7a3d')}}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f7f5f0;color:#12211a}
-.head{background:var(--brand);color:#fff;padding:22px 16px;text-align:center}
-.head h1{margin:4px 0;font-size:26px}.head p{margin:2px 0;opacity:.92;font-size:14px;white-space:pre-line}
-.logo{width:72px;height:72px;border-radius:50%;object-fit:cover;background:#fff}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;padding:14px;max-width:900px;margin:0 auto}
-.p-card{background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e5e0d5}
-.p-card img{width:100%;height:150px;object-fit:cover;display:block}.noimg{height:150px;display:flex;align-items:center;justify-content:center;color:#999;background:#eee}
-.p-body{padding:10px 12px}.p-title{font-weight:700}.p-cat{font-size:12px;color:#0e7a3d}.p-desc{font-size:13px;color:#5a6b62;margin:6px 0}
-.p-row{display:flex;justify-content:space-between;align-items:center}.p-price{font-weight:800}
-.qty{display:flex;align-items:center;gap:8px}.qbtn{width:30px;height:30px;border-radius:50%;border:1px solid #ccc;background:#fff;font-size:17px;cursor:pointer}
-.bar{position:sticky;bottom:0;background:#fff;border-top:1px solid #e5e0d5;padding:12px 14px;max-width:900px;margin:0 auto}
-.bar input{width:100%;padding:10px;border:1px solid #cfd4cf;border-radius:9px;margin-bottom:8px;font-size:15px}
-.order{display:block;width:100%;background:#25D366;color:#fff;border:0;padding:15px;border-radius:11px;font-size:17px;font-weight:800;cursor:pointer}
-.order:disabled{background:#b9c4bc}
-.total{text-align:center;font-weight:700;margin-bottom:8px}
-.pay{max-width:900px;margin:0 auto;padding:4px 16px 20px;color:#5a6b62;font-size:14px;white-space:pre-line}
+:root{--brand:${esc(store.color || '#0e7a3d')};--brand-dark:color-mix(in srgb,var(--brand) 62%,#052e1b);--amber:#f2a81d;--ink:#12211a;--mut:#5a6b62;--line:#e5e0d5;--wa:#25d366}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f6f4ee;color:var(--ink);-webkit-font-smoothing:antialiased}
+button{font:inherit}
+/* header */
+.head{background:linear-gradient(150deg,var(--brand) 0%,var(--brand-dark) 100%);color:#fff;padding:30px 16px 26px;text-align:center;box-shadow:0 2px 14px rgba(6,40,24,.25)}
+.logo{width:78px;height:78px;border-radius:50%;object-fit:cover;background:#fff;border:3px solid rgba(255,255,255,.85);box-shadow:0 3px 10px rgba(0,0,0,.25)}
+.head .initial{width:78px;height:78px;margin:0 auto;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800}
+.head h1{margin:8px 0 4px;font-size:clamp(24px,6vw,34px);letter-spacing:.2px;line-height:1.15}
+.head p{margin:3px auto;opacity:.94;font-size:14.5px;white-space:pre-line;max-width:560px}
+.head .tag{display:inline-block;margin-top:10px;background:var(--amber);color:#231a00;font-weight:700;font-size:12.5px;padding:5px 12px;border-radius:99px}
+/* category chips */
+.chips{position:sticky;top:0;z-index:20;display:flex;gap:8px;overflow-x:auto;padding:12px 14px;background:rgba(246,244,238,.96);backdrop-filter:blur(6px);max-width:1060px;margin:0 auto;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;border:1.5px solid var(--brand);background:#fff;color:var(--brand-dark);border-radius:99px;padding:7px 16px;font-weight:700;font-size:14px;cursor:pointer;transition:background .15s,color .15s}
+.chip.on{background:var(--brand);color:#fff}
+/* grid + cards */
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;padding:6px 14px 18px;max-width:1060px;margin:0 auto}
+@media(min-width:640px){.grid{grid-template-columns:repeat(3,1fr);gap:16px}}
+@media(min-width:960px){.grid{grid-template-columns:repeat(4,1fr)}}
+.p-card{background:#fff;border-radius:16px;overflow:hidden;border:1px solid var(--line);display:flex;flex-direction:column;box-shadow:0 1px 3px rgba(18,33,26,.05);transition:transform .15s,box-shadow .15s}
+@media(hover:hover){.p-card:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(18,33,26,.12)}}
+.p-view{display:block;width:100%;padding:0;border:0;background:none;cursor:pointer;text-align:left}
+.p-card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#eceae2}
+.noimg{width:100%;aspect-ratio:4/3;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;color:#fff;background:linear-gradient(150deg,var(--brand),var(--brand-dark));font-size:13px;font-weight:600}
+.noimg svg{width:44px;height:44px;opacity:.9}
+.p-body{padding:11px 12px 12px;display:flex;flex-direction:column;gap:2px;flex:1}
+.p-title{display:block;padding:0;border:0;background:none;font-weight:700;font-size:15.5px;line-height:1.25;text-align:left;cursor:pointer;color:var(--ink)}
+.p-cat{font-size:11.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--brand)}
+.p-desc{font-size:13px;color:var(--mut);margin:5px 0 10px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.p-row{display:flex;justify-content:space-between;align-items:center;margin-top:auto;gap:8px}
+.p-price{font-weight:800;font-size:16.5px}
+.qty{display:flex;align-items:center;gap:7px}
+.qbtn{width:32px;height:32px;border-radius:50%;border:1.5px solid var(--brand);background:#fff;color:var(--brand-dark);font-size:18px;font-weight:700;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.qbtn:active{background:var(--brand);color:#fff}
+.qval{min-width:16px;text-align:center;font-weight:700}
+.empty{grid-column:1/-1;padding:26px 10px;text-align:center;color:var(--mut)}
+/* payment + footer */
+.pay{max-width:1060px;margin:0 auto;padding:2px 18px 14px;color:var(--mut);font-size:14px;white-space:pre-line}
+.foot{max-width:1060px;margin:0 auto;padding:6px 18px 26px;text-align:center;color:var(--mut);font-size:13px}
+.foot b{color:var(--ink)}
+.foot .powered{opacity:.75;font-size:12px}
+/* basket bar */
+.bar{position:sticky;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(18,33,26,.08);padding:12px 14px calc(12px + env(safe-area-inset-bottom))}
+.bar-in{max-width:1060px;margin:0 auto}
+.bar input{width:100%;padding:11px 12px;border:1px solid #cfd4cf;border-radius:10px;margin-bottom:8px;font-size:15px;background:#fbfaf7}
+.bar input:focus{outline:2px solid var(--brand);outline-offset:0;border-color:transparent}
+.total{text-align:center;font-weight:700;margin:2px 0 9px;font-size:15px}
+.total .count{background:var(--amber);color:#231a00;border-radius:99px;padding:1px 9px;font-size:13px;margin-left:4px}
+.order{display:block;width:100%;background:var(--wa);color:#fff;border:0;padding:15px;border-radius:12px;font-size:17px;font-weight:800;cursor:pointer;box-shadow:0 4px 12px rgba(37,211,102,.35)}
+.order:disabled{background:#b9c4bc;box-shadow:none}
+.bar.flash .order{animation:flash .6s}
+@keyframes flash{0%{transform:scale(1)}30%{transform:scale(1.03)}100%{transform:scale(1)}}
+/* product view overlay */
+.pv{position:fixed;inset:0;z-index:50;display:none}
+.pv.open{display:block}
+.pv-back{position:absolute;inset:0;background:rgba(10,20,15,.62);backdrop-filter:blur(2px)}
+.pv-sheet{position:absolute;inset:auto 0 0 0;max-height:94dvh;overflow-y:auto;background:#fff;border-radius:20px 20px 0 0;animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(26px);opacity:.4}to{transform:none;opacity:1}}
+.pv-media{position:relative;background:#eceae2}
+.pv-media img{width:100%;max-height:48dvh;object-fit:cover;display:block}
+.pv-media .noimg{aspect-ratio:16/10}
+.pv-media .noimg svg{width:64px;height:64px}
+.pv-close{position:absolute;top:12px;right:12px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.94);color:var(--ink);font-size:19px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25);z-index:2}
+.pv-body{padding:18px 18px 22px}
+.pv-cat{display:inline-block;background:color-mix(in srgb,var(--brand) 12%,#fff);color:var(--brand-dark);font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:4px 10px;border-radius:99px}
+.pv-title{font-size:23px;font-weight:800;line-height:1.2;margin:9px 0 4px}
+.pv-price{font-size:21px;font-weight:800;color:var(--brand-dark);margin:2px 0 10px}
+.pv-desc{font-size:15px;line-height:1.6;color:#37463d;white-space:pre-line;margin:0 0 18px}
+.pv-actions{display:flex;flex-direction:column;gap:10px}
+.pv-qtyrow{display:flex;align-items:center;justify-content:space-between;background:#f6f4ee;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.pv-qtyrow .lbl{font-weight:700}
+.pv-qtyrow .qbtn{width:38px;height:38px;font-size:21px}
+.pv-qtyrow .qval{font-size:17px;min-width:24px}
+.pv-add{background:var(--brand);color:#fff;border:0;padding:14px;border-radius:12px;font-size:16px;font-weight:800;cursor:pointer}
+.pv-order{background:var(--wa);color:#fff;border:0;padding:14px;border-radius:12px;font-size:16px;font-weight:800;cursor:pointer}
+@media(min-width:760px){
+  .pv{display:none;align-items:center;justify-content:center}
+  .pv.open{display:flex}
+  .pv-sheet{position:relative;inset:auto;width:min(880px,92vw);max-height:88dvh;border-radius:20px;display:grid;grid-template-columns:1fr 1fr;overflow:hidden}
+  .pv-media img{height:100%;max-height:none}
+  .pv-media .noimg{height:100%;aspect-ratio:auto}
+  .pv-body{overflow-y:auto}
+}
 </style></head><body>
-<div class="head">${store.logo_path ? `<img class="logo" src="/uploads/${esc(store.logo_path)}" alt="">` : ''}
-<h1>${esc(store.name)}</h1><p>See something you like? Tap + to add it, then send your order on WhatsApp 👇</p>
-${store.delivery_note ? `<p>${esc(store.delivery_note)}</p>` : ''}</div>
-<div class="grid">${cards || '<p style="padding:20px">Nothing on the shelves just yet — pop back soon, new things are on the way.</p>'}</div>
+<header class="head">${store.logo_path ? `<img class="logo" src="/uploads/${esc(store.logo_path)}" alt="">` : `<div class="initial">${esc((store.name || 'S').trim().charAt(0).toUpperCase())}</div>`}
+<h1>${esc(store.name)}</h1><p>Browse the catalogue, tap a product to see it up close, add what you like — then order on WhatsApp.</p>
+${store.delivery_note ? `<p>${esc(store.delivery_note)}</p>` : ''}<span class="tag">Order on WhatsApp · No app needed</span></header>
+${chips}
+<main class="grid" id="grid">${cards || '<p class="empty">Nothing on the shelves just yet — pop back soon, new things are on the way.</p>'}</main>
 ${store.payment_instructions ? `<div class="pay"><b>How to pay:</b>\n${esc(store.payment_instructions)}</div>` : ''}
-<div class="bar">
-  <input id="custName" placeholder="Your name">
-  <input id="custAddr" placeholder="Where should it be delivered?">
+<footer class="foot"><b>${esc(store.name)}</b> · Your order goes straight to our WhatsApp<br><span class="powered">Shop powered by Snaplogue</span></footer>
+<div class="bar" id="basketBar">
+  <div class="bar-in">
+  <input id="custName" placeholder="Your name" autocomplete="name">
+  <input id="custAddr" placeholder="Where should it be delivered?" autocomplete="street-address">
   <div class="total" id="totalLine">Your basket's empty — tap + on anything you fancy</div>
   <button class="order" id="orderBtn" disabled>Order on WhatsApp</button>
+  </div>
+</div>
+<div class="pv" id="pv" role="dialog" aria-modal="true" aria-label="Product details">
+  <div class="pv-back" id="pvBack"></div>
+  <div class="pv-sheet">
+    <div class="pv-media" id="pvMedia"><button type="button" class="pv-close" id="pvClose" aria-label="Back to shop">✕</button></div>
+    <div class="pv-body">
+      <span class="pv-cat" id="pvCat"></span>
+      <h2 class="pv-title" id="pvTitle"></h2>
+      <div class="pv-price" id="pvPrice"></div>
+      <p class="pv-desc" id="pvDesc"></p>
+      <div class="pv-actions">
+        <div class="pv-qtyrow"><span class="lbl">Quantity</span>
+          <span class="qty"><button type="button" class="qbtn" id="pvMinus" aria-label="Remove one">−</button><span class="qval" id="pvQval">0</span><button type="button" class="qbtn" id="pvPlus" aria-label="Add one">+</button></span></div>
+        <button type="button" class="pv-add" id="pvAdd">Add to basket</button>
+        <button type="button" class="pv-order" id="pvOrder">Order on WhatsApp</button>
+      </div>
+    </div>
+  </div>
 </div>
 <script>
-const CUR=${JSON.stringify(store.currency)}, SYM=${JSON.stringify(CURRENCIES[store.currency] || store.currency)};
-const basket={};
-document.querySelectorAll('.p-card').forEach(card=>{
-  const id=card.dataset.id; let q=0; const val=card.querySelector('.qval');
-  card.querySelector('.plus').onclick=()=>{q++;val.textContent=q;sync();};
-  card.querySelector('.minus').onclick=()=>{q=Math.max(0,q-1);val.textContent=q;sync();};
-  function sync(){ if(q>0) basket[id]={title:card.dataset.title,price:parseFloat(card.dataset.price||'0'),qty:q}; else delete basket[id]; render(); }
-});
+var PRODUCTS=${productsJson};
+var SYM=${JSON.stringify(CURRENCIES[store.currency] || store.currency)};
+var SLUG=${JSON.stringify(store.slug)};
+var byId={}; PRODUCTS.forEach(function(p){byId[p.id]=p;});
+var basket={}; // id -> qty
+function fmt(n){ return SYM+' '+(Number.isInteger(n)?n.toLocaleString('en-US'):n.toFixed(2)); }
+function basketItems(){ return Object.keys(basket).map(function(id){ var p=byId[id]; return {title:p.title,price:p.price||0,qty:basket[id]}; }); }
 function render(){
-  const items=Object.values(basket); const total=items.reduce((a,i)=>a+i.price*i.qty,0);
-  document.getElementById('totalLine').textContent=items.length?('Total: '+SYM+' '+total.toLocaleString()+' · '+items.reduce((a,i)=>a+i.qty,0)+' item(s)'):'Your basket\'s empty — tap + on anything you fancy';
+  document.querySelectorAll('.p-card').forEach(function(card){
+    card.querySelector('.qval').textContent=basket[card.dataset.id]||0;
+  });
+  var items=basketItems();
+  var total=items.reduce(function(a,i){return a+i.price*i.qty;},0);
+  var count=items.reduce(function(a,i){return a+i.qty;},0);
+  var line=document.getElementById('totalLine');
+  line.innerHTML=items.length?('Total: '+fmt(total)+'<span class="count">'+count+' item'+(count>1?'s':'')+'</span>'):'Your basket\u2019s empty — tap + on anything you fancy';
   document.getElementById('orderBtn').disabled=!items.length;
+  if(openId) document.getElementById('pvQval').textContent=basket[openId]||0;
 }
-document.getElementById('orderBtn').onclick=async ()=>{
-  const items=Object.values(basket); const total=items.reduce((a,i)=>a+i.price*i.qty,0);
-  const name=document.getElementById('custName').value.trim(), addr=document.getElementById('custAddr').value.trim();
-  const res=await fetch('/api/order-tap',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({slug:${JSON.stringify(store.slug)},items,total,customerName:name,customerAddress:addr})});
-  const d=await res.json(); if(d.url) window.location.href=d.url;
-};
+function setQty(id,q){
+  q=Math.max(0,q);
+  if(q>0) basket[id]=q; else delete basket[id];
+  render();
+}
+document.querySelectorAll('.p-card').forEach(function(card){
+  var id=card.dataset.id;
+  card.querySelector('[data-act="plus"]').addEventListener('click',function(){ setQty(id,(basket[id]||0)+1); });
+  card.querySelector('[data-act="minus"]').addEventListener('click',function(){ setQty(id,(basket[id]||0)-1); });
+});
+/* category filter */
+document.querySelectorAll('.chip').forEach(function(chip){
+  chip.addEventListener('click',function(){
+    document.querySelectorAll('.chip').forEach(function(c){c.classList.remove('on');});
+    chip.classList.add('on');
+    var f=chip.dataset.filter;
+    document.querySelectorAll('.p-card').forEach(function(card){
+      card.style.display=(!f||card.dataset.cat===f)?'':'none';
+    });
+  });
+});
+/* product view overlay */
+var pv=document.getElementById('pv'), openId=null, pvPushed=false;
+function openProduct(id){
+  var p=byId[id]; if(!p) return; openId=id;
+  var media=document.getElementById('pvMedia');
+  media.querySelectorAll('img,.noimg').forEach(function(el){el.remove();});
+  if(p.img){ var im=document.createElement('img'); im.src='/uploads/'+p.img; im.alt=p.title; media.appendChild(im); }
+  else { var d=document.createElement('span'); d.className='noimg'; d.innerHTML=${JSON.stringify(BAG_SVG)}+'<span>No photo</span>'; media.appendChild(d); }
+  var cat=document.getElementById('pvCat');
+  cat.textContent=p.cat||''; cat.style.display=p.cat?'':'none';
+  document.getElementById('pvTitle').textContent=p.title;
+  document.getElementById('pvPrice').textContent=p.priceText;
+  document.getElementById('pvDesc').textContent=p.desc||'Ask us on WhatsApp for the full details of this one.';
+  document.getElementById('pvQval').textContent=basket[id]||0;
+  pv.classList.add('open'); document.body.style.overflow='hidden';
+  try{ history.pushState({pv:id},''); pvPushed=true; }catch(e){}
+}
+function closeProduct(fromPop){
+  pv.classList.remove('open'); document.body.style.overflow=''; openId=null;
+  if(pvPushed&&!fromPop){ pvPushed=false; try{ history.back(); }catch(e){} }
+  else pvPushed=false;
+}
+document.querySelectorAll('[data-view]').forEach(function(el){
+  el.addEventListener('click',function(){ openProduct(el.dataset.view); });
+});
+document.getElementById('pvClose').addEventListener('click',function(){ closeProduct(false); });
+document.getElementById('pvBack').addEventListener('click',function(){ closeProduct(false); });
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&openId) closeProduct(false); });
+window.addEventListener('popstate',function(){ if(openId) closeProduct(true); });
+document.getElementById('pvPlus').addEventListener('click',function(){ if(openId) setQty(openId,(basket[openId]||0)+1); });
+document.getElementById('pvMinus').addEventListener('click',function(){ if(openId) setQty(openId,(basket[openId]||0)-1); });
+document.getElementById('pvAdd').addEventListener('click',function(){
+  if(!openId) return;
+  if(!basket[openId]) setQty(openId,1);
+  closeProduct(false);
+  var bar=document.getElementById('basketBar');
+  bar.scrollIntoView({behavior:'smooth',block:'end'});
+  bar.classList.remove('flash'); void bar.offsetWidth; bar.classList.add('flash');
+});
+document.getElementById('pvOrder').addEventListener('click',function(){
+  if(openId&&!basket[openId]) setQty(openId,1);
+  closeProduct(false);
+  submitOrder();
+});
+function submitOrder(){
+  var items=basketItems(); if(!items.length) return;
+  var total=items.reduce(function(a,i){return a+i.price*i.qty;},0);
+  var name=document.getElementById('custName').value.trim(), addr=document.getElementById('custAddr').value.trim();
+  fetch('/api/order-tap',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({slug:SLUG,items:items,total:total,customerName:name,customerAddress:addr})})
+    .then(function(r){return r.json();}).then(function(d){ if(d.url) window.location.href=d.url; });
+}
+document.getElementById('orderBtn').addEventListener('click',submitOrder);
+render();
 </script></body></html>`;
 }

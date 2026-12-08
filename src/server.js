@@ -218,6 +218,36 @@ async function handle(req, res) {
     res.writeHead(302, { Location: '/dashboard', ...sessionCookie(sid) });
     return res.end();
   }
+  // ----- owner sign-in (secret-gated; ADMIN_EMAIL only) -----
+  // The owner's escape hatch for when magic-link email delivery is down
+  // (e.g. Brevo not configured, so sign-in emails never arrive): visiting
+  // /owner-login/<secret> signs in ONLY the ADMIN_EMAIL account — there is
+  // no email parameter and no way to reach any other account through it.
+  // Security mirrors /admin/seed-demo:
+  //  - No OWNER_LOGIN_SECRET (or no ADMIN_EMAIL) configured -> the route
+  //    doesn't exist (404).
+  //  - The secret is compared with timingSafeEqual; a wrong secret gets
+  //    the same flat 404 as any unknown path, so the door is invisible.
+  //  - The secret and the full owner-login URL are never logged.
+  // On success it establishes exactly the session /auth/verify creates.
+  if (pathname.startsWith('/owner-login/') && method === 'GET') {
+    if (!config.ownerLoginSecret || !config.adminEmail) return send(res, 404, 'Not found', 'text/plain');
+    let given;
+    try { given = Buffer.from(decodeURIComponent(pathname.slice('/owner-login/'.length))); }
+    catch { return send(res, 404, 'Not found', 'text/plain'); }
+    const expected = Buffer.from(config.ownerLoginSecret);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return send(res, 404, 'Not found', 'text/plain');
+    }
+    let user = db.upsertUser(config.adminEmail);
+    if (!user.tier) {
+      const access = await whop.checkAccess(user);
+      if (access.tier) user = db.getUserById(user.id);
+    }
+    const sid = db.createSession(user.id);
+    res.writeHead(302, { Location: '/dashboard', ...sessionCookie(sid) });
+    return res.end();
+  }
   if (pathname === '/dev-login' && method === 'POST') {
     if (!whop.devBypass()) return send(res, 403, 'Dev bypass is OFF.', 'text/plain');
     const form = await bodyForm(req);
